@@ -1,0 +1,63 @@
+{
+  "name": "api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "build": "nest build",
+    "build:job": "esbuild src/reminders/schedule.ts --bundle --packages=external --platform=node --format=esm --target=node24 --outfile=dist-job/index.mjs",
+    "dev": "nest start --watch",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "oxlint --type-aware src/ test/",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --import tsx src/database/migrate.ts",
+    "admin:link": "node --import tsx src/auth/admin-link.ts",
+    "reminders": "node --import tsx src/reminders/run.ts",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@better-auth/sso": "^1.7.31",
+    "@nestjs/common": "^12.7.4",
+    "@nestjs/core": "^12.7.4",
+    "@nestjs/platform-express": "^12.7.4",
+    "@vercel/functions": "^4.0.6",
+    "@vercel/schedules": "^0.1.0",
+    "better-auth": "^1.7.31",
+    "drizzle-orm": "^0.45.4",
+    "nodemailer": "^10.6.10",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "samlify": "^2.15.1",
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^12.0.15",
+    "@nestjs/schematics": "^12.0.0",
+    "@nestjs/testing": "^12.7.4",
+    "@types/express": "^5.0.0",
+    "@types/mailparser": "^3.9.0",
+    "@types/multer": "^2.0.0",
+    "@types/node": "^24.0.0",
+    "@types/nodemailer": "^7.0.0",
+    "@types/pg": "^8.23.1",
+    "@types/smtp-server": "^3.5.13",
+    "drizzle-kit": "^0.31.11",
+    "esbuild": "^0.28.2",
+    "mailparser": "^3.15.7",
+    "oxlint": "^1.58.0",
+    "oxlint-tsgolint": "^7.0.2001",
+    "smtp-server": "^3.23.0",
+    "tsx": "^4.20.0",
+    "typescript": "^6.0.2",
+    "vite": "^8.0.0",
+    "vitest": "^4.1.2"
+  }
+}

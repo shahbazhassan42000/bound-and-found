@@ -1,0 +1,515 @@
+@import 'tailwindcss';
+
+/*
+ * The club's five colours, and one more: a true red that only ever means
+ * something is late or wrong. Tailwind's own palette is switched off so nothing
+ * else creeps in.
+ */
+@theme {
+  --color-*: initial;
+  --color-burgundy: #7a3b3b;
+  --color-burgundy-dark: #66302f;
+  --color-slate: #4c5d6e;
+  --color-paper: #f5f5f5;
+  --color-mist: #d9d9d9;
+  --color-ink: #000;
+  --color-late: #b3201c;
+
+  --font-display: var(--font-jacques), 'Times New Roman', serif;
+  --font-hand: var(--font-itim), 'Comic Sans MS', cursive;
+}
+
+@layer base {
+  html {
+    scrollbar-gutter: stable;
+  }
+  html:has(dialog:modal) {
+    overflow: hidden;
+  }
+
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-display);
+    line-height: 1.5;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-burgundy);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  summary,
+  label:has(input:is([type='radio'], [type='checkbox'], [type='file'])) {
+    cursor: pointer;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  input:is([type='radio'], [type='checkbox']) {
+    accent-color: var(--color-burgundy);
+  }
+}
+
+@layer components {
+  .skip-link {
+    position: absolute;
+    left: 16px;
+    top: -60px;
+    z-index: 1;
+    padding: 8px 16px;
+    border-radius: 0 0 10px 10px;
+    background: var(--color-ink);
+    color: var(--color-paper);
+  }
+  .skip-link:focus {
+    top: 0;
+  }
+
+  /* ------------------------------ buttons ------------------------------ */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 6px 20px;
+    border: 1px solid transparent;
+    border-radius: 15px;
+    font-size: 17px;
+    line-height: 1.25;
+    text-align: center;
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+  }
+  .btn-solid {
+    background: var(--color-burgundy);
+    color: var(--color-paper);
+  }
+  .btn-solid:hover {
+    background: var(--color-burgundy-dark);
+  }
+  .btn-outline {
+    border-color: var(--color-ink);
+    background: var(--color-paper);
+    color: var(--color-slate);
+  }
+  .btn-outline:hover {
+    background: color-mix(in srgb, var(--color-burgundy) 8%, var(--color-paper));
+  }
+  .btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  /* Two answers to one question, cut from the same piece. */
+  .split {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 23px;
+  }
+  .split > .btn:first-child {
+    border-radius: 10px 0 0 10px;
+  }
+  .split > .btn:last-child {
+    border-radius: 0 10px 10px 0;
+  }
+  .split-small {
+    gap: 8px;
+  }
+  .split-small > .btn {
+    min-height: 40px;
+    padding: 4px 16px;
+    font-size: 16px;
+  }
+
+  .link {
+    color: var(--color-burgundy);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .link:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  /* ------------------------------- chips ------------------------------- */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 4px 16px;
+    border: 1px solid var(--color-burgundy);
+    border-radius: 10px;
+    background: var(--color-paper);
+    color: var(--color-slate);
+    font-size: 15px;
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+  }
+  .chip:hover {
+    background: color-mix(in srgb, var(--color-burgundy) 8%, var(--color-paper));
+  }
+  .chip:is([aria-pressed='true'], [aria-current='page'], :has(input:checked)) {
+    background: var(--color-burgundy);
+    color: var(--color-paper);
+  }
+  .chip:has(input:focus-visible) {
+    outline: 2px solid var(--color-burgundy);
+    outline-offset: 2px;
+  }
+
+  /* ------------------------------- forms ------------------------------- */
+  .label {
+    display: block;
+    margin-bottom: 8px;
+    font-family: var(--font-hand);
+    font-size: 21px;
+    line-height: 1.3;
+  }
+  .field {
+    width: 100%;
+    min-height: 50px;
+    padding: 11px 20px;
+    border: 1px solid var(--color-burgundy);
+    border-radius: 15px;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-hand);
+    font-size: 18px;
+    line-height: 1.4;
+  }
+  .field::placeholder {
+    color: var(--color-slate);
+    opacity: 1;
+  }
+  .field[aria-invalid='true'] {
+    border: 2px solid var(--color-late);
+  }
+  .hint {
+    margin-top: 6px;
+    color: var(--color-slate);
+    font-size: 15px;
+  }
+  .problem {
+    color: var(--color-late);
+    font-size: 16px;
+  }
+
+  /* ------------------------------ surfaces ----------------------------- */
+  .card {
+    padding: 20px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--color-mist) 50%, var(--color-paper));
+  }
+  /* Good news, in the club's own colour. */
+  .panel {
+    padding: 24px;
+    border-radius: 20px;
+    background: var(--color-burgundy);
+    color: var(--color-paper);
+    font-family: var(--font-hand);
+    font-size: 20px;
+    line-height: 1.4;
+  }
+
+  .dialog {
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 28px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--color-burgundy);
+    border-radius: 20px;
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+  .dialog::backdrop {
+    background: rgb(0 0 0 / 0.45);
+  }
+
+  /* The bell's panel hangs from the bell. A browser that cannot anchor it shows
+     it in the middle of the page instead. */
+  .bell-panel {
+    width: min(410px, calc(100vw - 32px));
+    max-height: min(580px, calc(100dvh - 48px));
+    padding: 20px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--color-burgundy);
+    border-radius: 15px;
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+  @supports (position-area: bottom span-left) {
+    .bell-button {
+      anchor-name: --bell;
+    }
+    .bell-panel {
+      position-anchor: --bell;
+      position-area: bottom span-left;
+      inset: auto;
+      margin: 8px 0 0;
+    }
+  }
+
+  /* ----------------------------- the shelves --------------------------- */
+  /*
+   * Books stand on a board that runs off both sides of the page. Everything on a
+   * shelf draws the whole board under itself, so a half-empty row still has one.
+   */
+  .on-shelf {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .on-shelf::after {
+    content: '';
+    position: absolute;
+    inset: 100% -100vw auto;
+    height: 5px;
+    background: var(--color-burgundy);
+  }
+  .shelves {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(164px, 44%), 1fr));
+    row-gap: 40px;
+  }
+  .shelves .on-shelf {
+    height: clamp(188px, 48vw, 232px);
+  }
+
+  .cover {
+    position: relative;
+    display: block;
+    flex-shrink: 0;
+    max-height: 100%;
+    overflow: hidden;
+    border-radius: 2px 4px 4px 2px;
+  }
+  /* The crease where a cover meets its spine. */
+  .cover::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      to right,
+      rgb(0 0 0 / 0.28),
+      rgb(0 0 0 / 0) 5%,
+      rgb(0 0 0 / 0.14) 7%,
+      rgb(0 0 0 / 0) 10%
+    );
+  }
+  .cover img {
+    width: 100%;
+  }
+  /* A book with no picture gets a plain cloth binding with its title on it. */
+  .cover-cloth {
+    aspect-ratio: 2 / 3;
+    container-type: inline-size;
+    background: var(--color-slate);
+    color: var(--color-paper);
+  }
+  .cover-cloth[data-cloth='burgundy'] {
+    background: var(--color-burgundy);
+  }
+  .cover-cloth[data-cloth='ink'] {
+    background: var(--color-ink);
+  }
+  .cover-stamping {
+    position: absolute;
+    inset: 6cqi 6cqi 6cqi 13cqi;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 4cqi;
+    padding: 7cqi;
+    overflow: hidden;
+    border: 1px solid rgb(245 245 245 / 0.55);
+    font-size: 10.5cqi;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  /* Cities on the front page: a spine each, wider for more books. */
+  .spine {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 30px 6px 12px;
+    border-radius: 3px 3px 0 0;
+    background: var(--color-slate);
+    color: var(--color-paper);
+    transition: translate 0.2s;
+  }
+  .spine[data-cloth='burgundy'] {
+    background: var(--color-burgundy);
+  }
+  .spine[data-cloth='ink'] {
+    background: var(--color-ink);
+  }
+  .spine[data-cloth='mist'] {
+    background: var(--color-mist);
+    color: var(--color-ink);
+  }
+  .spine::before {
+    content: '';
+    position: absolute;
+    inset: 12px 0 auto;
+    height: 7px;
+    border-block: 1px solid currentColor;
+    opacity: 0.5;
+  }
+  button.spine:hover {
+    translate: 0 -6px;
+  }
+  button.spine[aria-pressed='true'] {
+    translate: 0 -18px;
+  }
+  .spine-name {
+    writing-mode: vertical-rl;
+    font-size: 21px;
+    line-height: 1.1;
+  }
+  /* The sticker a library puts at the foot of a spine. */
+  .spine-label {
+    min-width: 30px;
+    padding: 2px 5px;
+    border-radius: 2px;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-size: 15px;
+    line-height: 1.3;
+    text-align: center;
+  }
+
+  /* --------------------------- the date slip --------------------------- */
+  /* The slip pasted inside a library book, stamped with the day it is due. */
+  .slip {
+    display: inline-block;
+    min-width: 176px;
+    border: 1px solid var(--color-slate);
+    border-radius: 3px;
+    text-align: center;
+  }
+  .slip-title {
+    padding: 5px 14px;
+    border-bottom: 3px double var(--color-slate);
+    color: var(--color-slate);
+    font-size: 15px;
+  }
+  .slip-lines {
+    padding: 10px 14px;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0 33px,
+      color-mix(in srgb, var(--color-slate) 30%, transparent) 33px 34px
+    );
+    font-family: var(--font-hand);
+    font-size: 21px;
+    line-height: 34px;
+  }
+  .stamp {
+    display: inline-block;
+    padding: 0 10px;
+    border: 2px solid currentColor;
+    border-radius: 4px;
+    color: var(--color-burgundy);
+    white-space: nowrap;
+    rotate: -3deg;
+  }
+  .stamp-late {
+    color: var(--color-late);
+  }
+  .stamp-old {
+    color: var(--color-slate);
+    opacity: 0.55;
+  }
+
+  .label-late {
+    display: inline-block;
+    padding: 1px 10px 2px;
+    border-radius: 4px;
+    background: var(--color-late);
+    color: var(--color-paper);
+    font-size: 15px;
+    white-space: nowrap;
+  }
+
+  /* ------------------------ the membership card ------------------------ */
+  /* Cut from the same stock as the date slip. */
+  .membership {
+    border: 1px solid var(--color-slate);
+    border-radius: 10px;
+  }
+  .membership-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 20px;
+    padding: 7px 20px;
+    border-bottom: 3px double var(--color-slate);
+    color: var(--color-slate);
+    font-size: 15px;
+  }
+  .portrait {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 4px;
+    background: var(--color-slate);
+    color: var(--color-paper);
+    font-size: 46px;
+    line-height: 1;
+  }
+  /* A few words tied to someone's name, with a hole for the string. */
+  .tag {
+    display: inline-block;
+    max-width: 100%;
+    padding: 2px 12px 3px 25px;
+    border-radius: 14px 4px 4px 14px;
+    background: var(--color-burgundy);
+    mask: radial-gradient(circle at 13px 50%, #0000 3.5px, #000 4px);
+    color: var(--color-paper);
+    font-family: var(--font-hand);
+    font-size: 16px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  /* ------------------------------ waiting ------------------------------ */
+  .ghost {
+    border-radius: 6px;
+    background: var(--color-mist);
+    animation: ghost 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes ghost {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

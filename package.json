@@ -1,0 +1,34 @@
+{
+  "name": "bound-and-found",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A lending library for a book club: NestJS API, Next.js site, Neon Postgres and object storage.",
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,red \"npm run dev -w api\" \"npm run dev -w web\"",
+    "build": "npm run build -w api && npm run build -w web",
+    "typecheck": "npm run typecheck -w api && npm run typecheck -w web",
+    "lint": "npm run lint -w api && npm run lint -w web",
+    "test": "npm run test -w api",
+    "test:e2e": "npm run test:e2e -w api",
+    "db:generate": "npm run db:generate -w api",
+    "db:migrate": "npm run db:migrate -w api",
+    "admin:link": "npm run admin:link -w api",
+    "reminders": "npm run reminders -w api"
+  },
+  "devDependencies": {
+    "@neon/config": "^1.18.1",
+    "concurrently": "^9.2.1"
+  },
+  "overrides": {
+    "@vercel/cli-config": {
+      "zod": "^4.6.7"
+    }
+  }
+}

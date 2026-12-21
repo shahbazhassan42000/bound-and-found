@@ -1,0 +1,18 @@
+# Vercel does not read .gitignore. Without this file it would upload .env.
+.env
+.env.*
+.neon
+.vercel
+
+node_modules
+dist
+dist-job
+.next
+out
+next-env.d.ts
+*.tsbuildinfo
+
+apps/api/test
+coverage
+*.log
+.DS_Store
