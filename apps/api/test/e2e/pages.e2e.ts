@@ -133,6 +133,38 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
     }
   });
 
+  it('show anyone the privacy policy and the terms, and link to them', async () => {
+    const visitor = new Visitor();
+    const [privacy, terms, front, join, profile] = await Promise.all([
+      open(visitor, '/privacy'),
+      open(visitor, '/terms'),
+      open(visitor, '/'),
+      open(visitor, '/sign-up'),
+      open(first, '/profile'),
+    ]);
+    expect(privacy.response.status).toBe(200);
+    expect(privacy.words).toMatch(
+      /Privacy policy Last changed on \d+ \w+ \d{4} In short: we keep what a lending library needs/,
+    );
+    expect(privacy.words).toContain(
+      'information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.',
+    );
+    expect(privacy.html).toContain(
+      'href="https://developers.google.com/terms/api-services-user-data-policy"',
+    );
+    expect(terms.response.status).toBe(200);
+    expect(terms.words).toMatch(
+      /Terms of service Last changed on \d+ \w+ \d{4} In short: look after what you borrow/,
+    );
+    for (const { html } of [front, join, profile, privacy, terms]) {
+      expect(html).toMatch(/href="\/(privacy|terms)"/);
+    }
+    for (const { html } of [front, join, profile]) {
+      expect(html).toContain('href="/privacy"');
+      expect(html).toContain('href="/terms"');
+    }
+  });
+
   it('take each person to their own side of the library', async () => {
     const admin = await signInAsAdmin();
     const lead = (who: Visitor, paths: string[], to?: string) =>
@@ -466,10 +498,58 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
       open(librarian, '/manage/loans'),
     ]);
     expect(given.words).toMatch(
-      /You were given more time .* The librarian wrote A little less than that Ask for more time/,
+      /You were given more time .* The librarian wrote A little less than that I’ve given it back Ask for more time/,
     );
     expect(extended.words).toContain(
       'They were given more time. It was first due on',
+    );
+  });
+
+  it('let a reader say they gave a book back, and a librarian check', async () => {
+    const reader = await joinAsReader('Rida Returner', CITY);
+    const { id } = await lendNewBook(librarian, reader, {
+      title: 'Udaas Naslain',
+      city: CITY,
+      dueOn: addDays(today, 10),
+    });
+    const back = `/requests/${id}/given-back`;
+    expect((await open(reader, '/requests')).words).toContain(
+      'I’ve given it back Ask for more time',
+    );
+
+    await reader.post(`/api${back}`, { returnedOn: today });
+    const [told, desk, loans] = await Promise.all([
+      open(reader, '/requests'),
+      open(librarian, '/manage/requests'),
+      open(librarian, '/manage/loans'),
+    ]);
+    expect(told.words).toMatch(
+      /You told us [\w ]+ that you gave it back on \w+ \d+ \w+\. A librarian will check with Sara Owner soon\. Undo this/,
+    );
+    expect(told.words).not.toContain('Ask for more time');
+    expect(told.words).not.toContain('I’ve given it back');
+    expect(desk.words).toMatch(
+      /Rida Returner .*?Says it went back on \w+ \d+ \w+\. Told us [\w ]+\. It is due back on \w+ \d+ \w+ Yes, it is back Not back yet/,
+    );
+    const card = loans.html
+      .split('<li')
+      .find((part) => part.includes('Udaas Naslain'));
+    expect(wordsOf(card ?? '')).toMatch(
+      /They say it went back on \w+ \d+ \w+ Yes, it is back Not back yet/,
+    );
+    expect(card).not.toContain('Mark as returned');
+
+    await librarian.post(`/api/manage${back}/decline`, {
+      note: 'Sara has not had it yet',
+    });
+    expect((await open(reader, '/requests')).words).toMatch(
+      /You told us you gave it back on \w+ \d+ \w+, but [\w ]+ a librarian could not confirm that Sara Owner has it\. Once they do, tell us again\. The librarian wrote Sara has not had it yet I’ve given it back Ask for more time/,
+    );
+
+    await reader.post(`/api${back}`, { returnedOn: today });
+    await librarian.post(`/api/manage${back}/accept`, { returnedOn: today });
+    expect((await open(reader, '/requests')).words).toMatch(
+      /Earlier requests .*Udaas Naslain .*Returned on \d+ \w+ \d{4}\. Thank you/,
     );
   });
 

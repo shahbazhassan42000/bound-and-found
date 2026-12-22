@@ -142,7 +142,10 @@ share those:
    `user.gender.read` and `user.birthday.read`.
 3. The app sent for verification, because the scopes are sensitive. Until Google
    approves it, people see a warning that the app is not verified, and only 100 of
-   them can go on.
+   them can go on. Google asks for a home page, a privacy policy and terms of
+   service: they are `/`, `/privacy` and `/terms`, and the home page links to the
+   other two. It also wants the site verified in Search Console, which the
+   `google-site-verification` tag in `apps/web/src/app/layout.tsx` does.
 
 After that, set `GOOGLE_ASK_FOR_DETAILS=true` to ask for all of it whenever someone
 signs in with Google, so that a new profile starts out filled in. Leave it unset
@@ -156,7 +159,8 @@ vercel deploy --prod
 ```
 
 GitHub is connected to the Vercel project, so pushing to `main` deploys as well.
-It does not run the migrations: do that first.
+It does not run the migrations: do that first. Code that needs a new table fails
+on the live site from the moment it is deployed until the migration has run.
 
 `vercel.json` splits the project into three parts that go out together: the site,
 the API under `/api`, and the hourly job, which has no public address. They run

@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { Me, MyProfile, SignInOptions } from '@contract';
 import type { FromGoogle } from '@/lib/google';
@@ -65,6 +66,17 @@ export async function MyAccount({ me, path, from, heading, children }: Props) {
         <div className="mt-6 max-w-[500px]">
           <AccountDetails me={me} path={path} google={options.google} />
         </div>
+        <p className="mt-10 max-w-[500px] text-[15px] text-slate">
+          Read how we look after your information in our{' '}
+          <Link href="/privacy" className="link">
+            privacy policy
+          </Link>
+          , and what we ask of members in our{' '}
+          <Link href="/terms" className="link">
+            terms of service
+          </Link>
+          .
+        </p>
       </section>
     </>
   );

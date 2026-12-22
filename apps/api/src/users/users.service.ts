@@ -30,6 +30,7 @@ import {
   bookWatch,
   borrowRequest,
   emailLog,
+  givenBack,
   loanExtension,
   location,
   profile,
@@ -204,6 +205,9 @@ export class UsersService {
       await tx
         .delete(loanExtension)
         .where(inArray(loanExtension.requestId, this.requestsOf(tx, id)));
+      await tx
+        .delete(givenBack)
+        .where(inArray(givenBack.requestId, this.requestsOf(tx, id)));
       await tx
         .update(borrowRequest)
         .set({ readerNote: null, librarianNote: null })

@@ -133,6 +133,17 @@ export function SignUp({ next, options, city, cities }: Props) {
         </button>
       </form>
       <WithSaml options={options} next={next} />
+      <p className="text-center text-[15px] text-slate">
+        By joining, you agree to our{' '}
+        <Link href="/terms" className="link">
+          terms of service
+        </Link>{' '}
+        and{' '}
+        <Link href="/privacy" className="link">
+          privacy policy
+        </Link>
+        .
+      </p>
       <p className="text-center text-[17px]">
         Already a member?{' '}
         <Link href={withQuery('/sign-in', { next })} className="link">

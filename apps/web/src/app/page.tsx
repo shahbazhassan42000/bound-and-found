@@ -9,6 +9,10 @@ import { getCities, getMe } from '@/lib/server-api';
 
 const A_DAY = 86_400_000;
 
+/** A link in the burgundy footer, where the usual burgundy outline would vanish. */
+const ON_BURGUNDY =
+  'underline decoration-1 underline-offset-4 hover:decoration-2 focus-visible:outline-paper';
+
 const STEPS = [
   {
     name: 'Ask',
@@ -102,6 +106,17 @@ export default async function FrontPage() {
           <footer className="mt-3 text-[18px]">Anatole France</footer>
         </blockquote>
         <p className="mt-8 text-[17px]">That is why we send reminders.</p>
+        <nav
+          aria-label="Policies"
+          className="mt-10 flex flex-wrap justify-center gap-x-8 gap-y-2 text-[16px]"
+        >
+          <Link href="/privacy" className={ON_BURGUNDY}>
+            Privacy policy
+          </Link>
+          <Link href="/terms" className={ON_BURGUNDY}>
+            Terms of service
+          </Link>
+        </nav>
       </footer>
     </>
   );

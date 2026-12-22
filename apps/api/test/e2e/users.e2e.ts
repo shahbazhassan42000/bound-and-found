@@ -30,7 +30,8 @@ import {
 } from './support.js';
 
 const CITY = 'Jhelum';
-const dueOn = addDays(clubClock(new Date()).day, 10);
+const today = clubClock(new Date()).day;
+const dueOn = addDays(today, 10);
 
 let admin: Visitor;
 let nadia: Visitor & { email: string };
@@ -244,6 +245,12 @@ describe.concurrent('an admin', () => {
     const loan = await lend(leaver, 'Kept Its History');
     await askFor(leaver, wanted.id, 'Something personal');
     const behind = await askFor(next, wanted.id);
+    await leaver.post(`/api/requests/${loan.id}/given-back`, {
+      returnedOn: today,
+    });
+    await nadia.post(`/api/manage/requests/${loan.id}/given-back/decline`, {
+      note: 'Something personal about Sara',
+    });
     const form = new FormData();
     form.set('name', leaver.name);
     const face = sharp({
@@ -281,6 +288,7 @@ describe.concurrent('an admin', () => {
     expect(past.items.find(({ id }) => id === loan.id)).toMatchObject({
       status: 'returned',
       reader: null,
+      givenBack: null,
     });
     expect(waiting.filter(({ book }) => book.id === wanted.id)).toMatchObject([
       { id: behind.id, position: 1 },
