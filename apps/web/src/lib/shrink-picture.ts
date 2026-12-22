@@ -6,11 +6,11 @@ const LONGEST_SIDE = 1200;
  * Makes a photo small enough to send. A phone's camera takes pictures larger
  * than Vercel lets through, and nothing here is ever shown that big anyway.
  */
-export async function shrinkPicture(file: File): Promise<Blob> {
-  const picture = await createImageBitmap(file).catch(() => null);
+export async function shrinkPicture(original: Blob): Promise<Blob> {
+  const picture = await createImageBitmap(original).catch(() => null);
   if (!picture) {
     throw new Problem(
-      'That file is not a picture we can open. Use a JPEG, PNG or WebP.',
+      'That is not a picture we can open. Use a JPEG, PNG or WebP.',
       0,
     );
   }

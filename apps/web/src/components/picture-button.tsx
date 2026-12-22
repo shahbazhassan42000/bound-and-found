@@ -1,25 +1,16 @@
 'use client';
 
-import { shrinkPicture } from '@/lib/shrink-picture';
-import { useAction } from '@/lib/use-action';
+import { type OnPicture, usePicture } from '@/lib/use-picture';
 import { FormProblem } from './form';
 
 interface Props {
   children: string;
-  /** Called with the picture, and an address to show it from until it is saved. */
-  onPicture: (picture: Blob, url: string) => void;
+  onPicture: OnPicture;
 }
 
-/** Takes a picture from their phone or computer, and makes it small enough. */
+/** Takes a picture from their phone or computer. */
 export function PictureButton({ children, onPicture }: Props) {
-  const { busy, problem, run } = useAction();
-
-  const prepare = (file: File) =>
-    run(async () => {
-      const picture = await shrinkPicture(file);
-      onPicture(picture, URL.createObjectURL(picture));
-    });
-
+  const { busy, problem, take } = usePicture(onPicture);
   return (
     <div>
       <label className="btn btn-outline has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-burgundy">
@@ -33,7 +24,7 @@ export function PictureButton({ children, onPicture }: Props) {
             const file = event.target.files?.[0];
             // So that choosing the same file again still counts as a change.
             event.target.value = '';
-            if (file) void prepare(file);
+            if (file) void take(() => file);
           }}
         />
       </label>

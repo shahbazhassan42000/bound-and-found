@@ -12,6 +12,7 @@ export interface SessionUser {
   role: Role;
   locationId: number | null;
   notificationsSeenAt: Date;
+  haltedAt?: Date | null;
 }
 
 export type SignedInRequest = Request & { user?: SessionUser };
@@ -21,10 +22,9 @@ export const Roles = Reflector.createDecorator<Role[]>();
 
 /** Anyone may call this, signed in or not. */
 export const Public = () => PublicRoute(true);
-/** Librarians and admins. */
+/** Librarians and admins. They can borrow too, so nothing is for readers only. */
 export const StaffOnly = () => Roles(['admin', 'librarian']);
 export const AdminOnly = () => Roles(['admin']);
-export const ReadersOnly = () => Roles(['reader']);
 
 export const CurrentUser = createParamDecorator(
   (_: unknown, context: ExecutionContext): SessionUser => {

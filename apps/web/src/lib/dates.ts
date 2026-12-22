@@ -47,6 +47,15 @@ export function clubDay(daysFromNow = 0, now = new Date()): string {
   return day.toISOString().slice(0, 10);
 }
 
+/** The later of two days written YYYY-MM-DD. */
+export const laterDay = (a: string, b: string) => (a > b ? a : b);
+
+/** What a date field allows when a book is to be kept past its date. */
+export const pastDue = (dueAt: string) => ({
+  min: laterDay(clubDay(1, new Date(dueAt)), clubDay()),
+  max: clubDay(365),
+});
+
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
 /** "3 hours ago", "yesterday", then a date once it is old news. */
@@ -63,3 +72,18 @@ export function ago(instant: string, now = Date.now()): string {
 
 export const days = (count: number) =>
   count === 1 ? '1 day' : `${count} days`;
+
+const A_DAY = 86_400_000;
+
+/** Days until a book is due, by the club's calendar. Below 0 once it is late. */
+export const daysLeft = (dueAt: string) =>
+  Math.round(
+    (Date.parse(clubDay(0, new Date(dueAt))) - Date.parse(clubDay())) / A_DAY,
+  );
+
+/** "12 days left", "due today" or "3 days late". */
+export function timeLeft(dueAt: string): string {
+  const left = daysLeft(dueAt);
+  if (left === 0) return 'due today';
+  return left > 0 ? `${days(left)} left` : `${days(-left)} late`;
+}

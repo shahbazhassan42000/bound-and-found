@@ -1,15 +1,31 @@
 import sharp from 'sharp';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
+import { addDays, clubClock } from '../../src/common/dates.js';
 import type {
+  BookPage,
   CatalogueBook,
   CityWithBooks,
   CoverSuggestion,
   ManagedBook,
+  MyRequest,
   Page,
+  WatchedBook,
 } from '../../src/contract.js';
-import { addBook, joinAsReader, signInAsAdmin, Visitor } from './support.js';
+import {
+  addBook,
+  ADMIN_EMAIL,
+  email,
+  emails,
+  joinAsReader,
+  lendNewBook,
+  linkIn,
+  type Problem,
+  signInAsAdmin,
+  signInAsLibrarian,
+  Visitor,
+} from './support.js';
 
-type Problem = { message: string; fields?: Record<string, string> };
+const dueOn = addDays(clubClock(new Date()).day, 10);
 
 let desk: Visitor;
 beforeAll(async () => {
@@ -43,9 +59,11 @@ describe('adding books', () => {
       coverUrl: null,
       borrowDays: 30,
       status: 'available',
+      hidden: false,
       city: { name: 'Gujrat' },
       waiting: 0,
       loan: null,
+      addedByName: 'Zainab Admin',
     });
 
     const { status, body } = await desk.post<Problem>(
@@ -67,6 +85,41 @@ describe('adding books', () => {
     );
     expect(status).toBe(400);
     expect(body.fields).toHaveProperty('borrowDays');
+  });
+
+  it('is news for the admin, unless they did it themselves', async () => {
+    const hina = await signInAsLibrarian('Hina Adds');
+    await addBook(desk, {
+      title: 'By The Admin',
+      ownerName: 'Sara Owner',
+      city: 'Gujrat',
+    });
+    const book = await addBook(hina, {
+      title: 'Aab-e-Hayat',
+      author: 'Umera Ahmed',
+      ownerName: 'Sara Owner',
+      ownerContact: '0321 7654321',
+      city: 'Gujrat',
+      borrowDays: '21',
+    });
+    const letter = await email(ADMIN_EMAIL, 'Hina Adds added Aab-e-Hayat');
+    for (const fact of [
+      'Title: Aab-e-Hayat',
+      'Author: Umera Ahmed',
+      'Owner: Sara Owner',
+      'Contact: 0321 7654321',
+      'City: Gujrat',
+      'Borrowing time: 21 days',
+      `Added by: Hina Adds, ${hina.email}`,
+    ]) {
+      expect(letter.text).toContain(fact);
+    }
+    expect(linkIn(letter)).toBe(`/manage/books/${book.id}`);
+
+    const subjects = async (address: string) =>
+      (await emails(address)).map(({ subject }) => subject).join();
+    expect(await subjects(ADMIN_EMAIL)).not.toContain('By The Admin');
+    expect(await subjects(hina.email)).not.toContain('Aab-e-Hayat');
   });
 });
 
@@ -191,9 +244,9 @@ describe('the catalogue', () => {
     ]);
     const reader = await joinAsReader('Hassan Ali', 'Hyderabad');
     const titles = async (query = '') =>
-      (await reader.get<Page<CatalogueBook>>(`/api/books${query}`)).body.items.map(
-        ({ title }) => title,
-      );
+      (
+        await reader.get<Page<CatalogueBook>>(`/api/books${query}`)
+      ).body.items.map(({ title }) => title);
 
     expect(await titles()).toEqual([near.title]);
     expect(await titles('?q=butt')).toEqual([near.title]);
@@ -230,5 +283,144 @@ describe('the catalogue', () => {
     expect((await desk.get(`/api/manage/books/${book.id}`)).status).toBe(404);
     const cities = await reader.get<CityWithBooks[]>('/api/cities');
     expect(cities.body.map(({ name }) => name)).not.toContain('Turbat');
+  });
+});
+
+// Each test has books, readers and a city of its own.
+describe.concurrent('a book that is hidden', () => {
+  const hide = (id: number, hidden = true) =>
+    desk.put<ManagedBook>(`/api/manage/books/${id}/hidden`, { hidden });
+
+  const titlesFor = async (reader: Visitor) =>
+    (await reader.get<Page<CatalogueBook>>('/api/books')).body.items.map(
+      ({ title }) => title,
+    );
+
+  const atDesk = async (query: string) =>
+    (
+      await desk.get<Page<ManagedBook>>(`/api/manage/books?${query}`)
+    ).body.items.map(({ title }) => title);
+
+  it('is off the shelves until it is shown again', async () => {
+    const shelve = (title: string) =>
+      addBook(desk, { title, ownerName: 'Ali', city: 'Kasur' });
+    const [reader, secret] = await Promise.all([
+      joinAsReader('Saira Shelves', 'Kasur'),
+      shelve('Kept Back'),
+      shelve('In Plain Sight'),
+    ]);
+    const page = `/api/books/${secret.id}`;
+    const hidden = await hide(secret.id);
+    expect(hidden).toMatchObject({ status: 200, body: { hidden: true } });
+
+    expect(await titlesFor(reader)).toEqual(['In Plain Sight']);
+    expect((await reader.get(page)).status).toBe(404);
+    expect((await reader.post(`${page}/requests`)).status).toBe(404);
+    const { body: cities } = await reader.get<CityWithBooks[]>('/api/cities');
+    expect(cities).toContainEqual({ ...secret.city, bookCount: 1 });
+    // Readers cannot do it, or undo it.
+    const change = { hidden: false };
+    const theirs = await reader.put(
+      `/api/manage${page.slice(4)}/hidden`,
+      change,
+    );
+    expect(theirs.status).toBe(403);
+
+    const inKasur = `city=${secret.city.id}`;
+    expect(await atDesk(inKasur)).toEqual(['In Plain Sight', 'Kept Back']);
+    expect(await atDesk(`${inKasur}&status=hidden`)).toEqual(['Kept Back']);
+    expect(await atDesk(`${inKasur}&status=available`)).toEqual([
+      'In Plain Sight',
+    ]);
+
+    await hide(secret.id, false);
+    expect(await titlesFor(reader)).toEqual(['In Plain Sight', 'Kept Back']);
+    expect((await reader.get(page)).status).toBe(200);
+  });
+
+  it('stays with whoever has it, and can be answered for', async () => {
+    const [asker, book] = await Promise.all([
+      joinAsReader('Asked Before', 'Okara'),
+      addBook(desk, { title: 'Asked For', ownerName: 'Ali', city: 'Okara' }),
+    ]);
+    const page = `/api/books/${book.id}`;
+    const { body: request } = await asker.post<MyRequest>(`${page}/requests`);
+    await hide(book.id);
+    expect((await asker.get<BookPage>(page)).body).toMatchObject({
+      myRequest: { id: request.id, status: 'pending' },
+    });
+    const accepted = await desk.post(
+      `/api/manage/requests/${request.id}/accept`,
+      { dueOn },
+    );
+    expect(accepted.status).toBe(200);
+    const { body: mine } = await asker.get<MyRequest[]>('/api/requests');
+    expect(mine).toMatchObject([{ status: 'lent', book: { listed: false } }]);
+    expect((await asker.get(page)).status).toBe(200);
+  });
+
+  it('is only news to readers waiting for it once it is shown', async () => {
+    const [holder, waiting] = await Promise.all([
+      joinAsReader('Has It Now', 'Bannu'),
+      joinAsReader('Would Like It', 'Bannu'),
+    ]);
+    const { id, book } = await lendNewBook(desk, holder, {
+      title: 'Back In Secret',
+      city: 'Bannu',
+      dueOn,
+    });
+    const watch = () => waiting.call('PUT', `/api/books/${book.id}/watch`);
+    expect((await watch()).status).toBe(204);
+    await hide(book.id);
+    expect((await watch()).status).toBe(404);
+    await desk.post(`/api/manage/requests/${id}/return`);
+    const { body: none } = await waiting.get<WatchedBook[]>('/api/watches');
+    expect(none).toEqual([]);
+
+    await hide(book.id, false);
+    const letter = await email(waiting.email, 'Back In Secret is back');
+    expect(linkIn(letter)).toBe(`/books/${book.id}`);
+    const { body: back } = await waiting.get<WatchedBook[]>('/api/watches');
+    expect(back).toMatchObject([
+      { book: { id: book.id }, toldAt: expect.any(String) },
+    ]);
+    // Once is enough.
+    await hide(book.id, false);
+    const told = (await emails(waiting.email)).filter(({ subject }) =>
+      subject.startsWith('Back In Secret'),
+    );
+    expect(told).toHaveLength(1);
+  });
+});
+
+describe('a book’s own page', () => {
+  it('says when it was out before, and not with whom', async () => {
+    const [borrower, reader] = await Promise.all([
+      joinAsReader('Nimra Before', 'Hangu'),
+      joinAsReader('Looks Later', 'Hangu'),
+    ]);
+    const { id, book } = await lendNewBook(desk, borrower, {
+      title: 'Twice Told',
+      city: 'Hangu',
+      dueOn,
+    });
+    const look = async () =>
+      (await reader.get<BookPage>(`/api/books/${book.id}`)).body;
+    const out = { lentAt: expect.any(String), returnedAt: null };
+    expect(await look()).toMatchObject({ timesLent: 1, outings: [out] });
+
+    await desk.post(`/api/manage/requests/${id}/return`);
+    const { body: again } = await borrower.post<MyRequest>(
+      `/api/books/${book.id}/requests`,
+    );
+    // Asking is not borrowing.
+    expect(await look()).toMatchObject({ status: 'requested', timesLent: 1 });
+    await desk.post(`/api/manage/requests/${again.id}/accept`, { dueOn });
+    const after = await look();
+    expect(after).toMatchObject({
+      timesLent: 2,
+      outings: [out, { ...out, returnedAt: expect.any(String) }],
+    });
+    expect(JSON.stringify(after)).not.toMatch(/nimra/i);
   });
 });

@@ -9,20 +9,26 @@ import {
 } from '@nestjs/common';
 import { idParam } from '../books/books.schema.js';
 import { CurrentUser, type SessionUser, StaffOnly } from '../common/access.js';
+import { MoreTimeService } from './more-time.service.js';
 import {
-  type AcceptForm,
-  acceptForm,
   type DeclineForm,
   declineForm,
+  type DueDateForm,
+  dueDateForm,
   type ManageQuery,
   manageQuery,
+  type ReturnForm,
+  returnForm,
 } from './requests.schema.js';
 import { RequestsService } from './requests.service.js';
 
 @StaffOnly()
 @Controller('api/manage/requests')
 export class ManageRequestsController {
-  constructor(private readonly requests: RequestsService) {}
+  constructor(
+    private readonly requests: RequestsService,
+    private readonly moreTime: MoreTimeService,
+  ) {}
 
   @Get()
   list(@Query({ schema: manageQuery }) query: ManageQuery) {
@@ -39,7 +45,7 @@ export class ManageRequestsController {
   accept(
     @CurrentUser() librarian: SessionUser,
     @Param('id', { schema: idParam }) id: number,
-    @Body({ schema: acceptForm }) form: AcceptForm,
+    @Body({ schema: dueDateForm }) form: DueDateForm,
   ) {
     return this.requests.accept(librarian, id, form);
   }
@@ -56,7 +62,30 @@ export class ManageRequestsController {
 
   @Post(':id/return')
   @HttpCode(200)
-  markReturned(@Param('id', { schema: idParam }) id: number) {
-    return this.requests.markReturned(id);
+  markReturned(
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: returnForm }) form: ReturnForm,
+  ) {
+    return this.requests.markReturned(id, form);
+  }
+
+  @Post(':id/more-time/accept')
+  @HttpCode(200)
+  giveMoreTime(
+    @CurrentUser() librarian: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: dueDateForm }) form: DueDateForm,
+  ) {
+    return this.moreTime.give(librarian, id, form);
+  }
+
+  @Post(':id/more-time/decline')
+  @HttpCode(200)
+  declineMoreTime(
+    @CurrentUser() librarian: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: declineForm }) form: DeclineForm,
+  ) {
+    return this.moreTime.decline(librarian, id, form);
   }
 }

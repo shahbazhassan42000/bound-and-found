@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import { askCityLater } from '@/lib/city';
+import { isAtDesk } from '@/lib/paths';
 import { type CityChoice, CityPicker } from './city-picker';
 import { Dialog } from './dialog';
 
@@ -24,6 +25,9 @@ export function CityBar({ asked, ...choice }: CityChoice & { asked: boolean }) {
     if (!choice.city) askCityLater();
     close();
   };
+
+  // The desk looks after every city.
+  if (isAtDesk(pathname)) return null;
 
   return (
     <>

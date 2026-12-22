@@ -1,14 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
+import { downloadPicture, isFrom } from '../pictures/remote-picture.js';
 
-/** Covers come from other people's servers, so say what we are and no more. */
-export const LOOKUP_HEADERS = { 'user-agent': 'book-cover-lookup/1.0' };
-
-const MAX_BYTES = 8 * 1024 * 1024;
-
-/*
- * The server downloads a suggested cover, so it only ever goes to the places
- * suggestions come from. Anything else could be aimed at a private address.
- */
+/** Where the covers we suggest come from. */
 const COVER_HOSTS = [
   /^covers\.openlibrary\.org$/,
   /(^|\.)archive\.org$/, // Open Library redirects here
@@ -17,53 +10,14 @@ const COVER_HOSTS = [
   /^books\.googleusercontent\.com$/,
 ];
 
-export function isCoverHost(url: URL): boolean {
-  return (
-    url.protocol === 'https:' &&
-    url.port === '' &&
-    COVER_HOSTS.some((host) => host.test(url.hostname))
-  );
-}
+export const isCoverHost = (url: URL): boolean => isFrom(COVER_HOSTS, url);
 
 export async function downloadCover(address: string): Promise<Buffer> {
-  const failed = () =>
-    new BadRequestException(
+  try {
+    return await downloadPicture(address, COVER_HOSTS);
+  } catch {
+    throw new BadRequestException(
       'We could not fetch that cover. Pick another one or upload your own.',
     );
-
-  let url = URL.parse(address);
-  // Follow redirects by hand so every stop is checked, not only the first.
-  for (let hop = 0; hop < 5 && url; hop++) {
-    if (url.protocol === 'http:') url.protocol = 'https:';
-    if (!isCoverHost(url)) throw failed();
-
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        redirect: 'manual',
-        headers: LOOKUP_HEADERS,
-        signal: AbortSignal.timeout(12_000),
-      });
-    } catch {
-      throw failed();
-    }
-
-    const next = response.headers.get('location');
-    if (response.status >= 300 && response.status < 400 && next) {
-      await response.body?.cancel();
-      url = URL.parse(next, url);
-      continue;
-    }
-    if (!response.ok || !response.body) throw failed();
-
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for await (const chunk of response.body) {
-      size += chunk.byteLength;
-      if (size > MAX_BYTES) throw failed();
-      chunks.push(chunk);
-    }
-    return Buffer.concat(chunks);
   }
-  throw failed();
 }

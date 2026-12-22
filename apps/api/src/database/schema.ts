@@ -8,6 +8,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -28,6 +29,11 @@ export const requestStatus = pgEnum('request_status', [
   'passed_over',
   'cancelled',
   'returned',
+]);
+export const extensionStatus = pgEnum('extension_status', [
+  'pending',
+  'granted',
+  'declined',
 ]);
 export const reminderFrequency = pgEnum('reminder_frequency', [
   'weekly',
@@ -72,6 +78,8 @@ export const user = pgTable('user', {
   role: userRole('role').notNull().default('reader'),
   locationId: integer('location_id').references(() => location.id),
   notificationsSeenAt: at('notifications_seen_at').notNull().defaultNow(),
+  // Set while an admin keeps them out. They cannot sign in until it is cleared.
+  haltedAt: at('halted_at'),
 });
 
 export const session = pgTable(
@@ -173,6 +181,9 @@ export const profile = pgTable('profile', {
   // These two are only ever shown to the person themselves.
   gender: gender('gender'),
   birthDate: date('birth_date'),
+  // When their Google account first filled in the blanks. It does that once, so
+  // that something they take out afterwards stays out.
+  googleReadAt: at('google_read_at'),
 });
 
 export const book = pgTable(
@@ -198,6 +209,8 @@ export const book = pgTable(
       .notNull()
       .defaultNow()
       .$onUpdate(() => new Date()),
+    // Kept off the shelves for now. Loans and requests it already has carry on.
+    hiddenAt: at('hidden_at'),
     // Removed books keep their row so old requests still make sense.
     removedAt: at('removed_at'),
   },
@@ -216,9 +229,11 @@ export const borrowRequest = pgTable(
     bookId: integer('book_id')
       .notNull()
       .references(() => book.id),
-    readerId: text('reader_id')
-      .notNull()
-      .references(() => user.id, { onDelete: 'cascade' }),
+    // Null once they have been removed from the club. Only books they brought
+    // back are kept then, for the book's own history.
+    readerId: text('reader_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
     status: requestStatus('status').notNull().default('pending'),
     requestedDays: smallint('requested_days').notNull(),
     readerNote: text('reader_note'),
@@ -257,6 +272,55 @@ export const borrowRequest = pgTable(
   ],
 );
 
+/** A reader asking to keep a book past its date. The last one is what counts. */
+export const loanExtension = pgTable(
+  'loan_extension',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    requestId: integer('request_id')
+      .notNull()
+      .references(() => borrowRequest.id, { onDelete: 'cascade' }),
+    status: extensionStatus('status').notNull().default('pending'),
+    // The date they would like. A librarian can settle on another.
+    until: at('until').notNull(),
+    readerNote: text('reader_note'),
+    createdAt: at('created_at').notNull().defaultNow(),
+    respondedAt: at('responded_at'),
+    respondedBy: text('responded_by').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    librarianNote: text('librarian_note'),
+    // The date it had before, once more time is given.
+    previousDueAt: at('previous_due_at'),
+  },
+  (table) => [
+    index('loan_extension_request_idx').on(table.requestId, table.id),
+    // One question at a time.
+    uniqueIndex('loan_extension_one_pending_idx')
+      .on(table.requestId)
+      .where(sql`${table.status} = 'pending'`),
+  ],
+);
+
+/** Readers who want to hear when a book is free again. They are told once. */
+export const bookWatch = pgTable(
+  'book_watch',
+  {
+    bookId: integer('book_id')
+      .notNull()
+      .references(() => book.id, { onDelete: 'cascade' }),
+    readerId: text('reader_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    createdAt: at('created_at').notNull().defaultNow(),
+    toldAt: at('told_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.bookId, table.readerId] }),
+    index('book_watch_reader_idx').on(table.readerId),
+  ],
+);
+
 /**
  * Which emails a librarian wants. They are all on until someone turns them off,
  * so no row means the defaults below. Readers have no settings: they always get
@@ -271,6 +335,8 @@ export const alertSettings = pgTable('alert_settings', {
   newRequests: boolean('new_requests').notNull().default(true),
   dailyUnanswered: boolean('daily_unanswered').notNull().default(true),
   loans: boolean('loans').notNull().default(true),
+  // Only admins are sent this one.
+  newBooks: boolean('new_books').notNull().default(true),
   reminderEnabled: boolean('reminder_enabled').notNull().default(true),
   reminderFrequency: reminderFrequency('reminder_frequency')
     .notNull()

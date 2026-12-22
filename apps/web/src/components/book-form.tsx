@@ -42,7 +42,7 @@ export function BookForm({ book, previous, cities, onAdded }: Props) {
           ? send<ManagedBook>('PUT', `/api/manage/books/${book.id}`, form)
           : send<ManagedBook>('POST', '/api/manage/books', form));
         if (onAdded) onAdded(saved);
-        else router.push('/manage/books');
+        else router.push(`/manage/books/${saved.id}`);
         router.refresh();
       })}
     >

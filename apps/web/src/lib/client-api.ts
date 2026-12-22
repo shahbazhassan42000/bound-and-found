@@ -5,6 +5,8 @@ export class Problem extends Error {
     readonly status: number,
     /** What is wrong with each field of a form, by its name. */
     readonly fields: Record<string, string> = {},
+    /** What the API calls it, for a page that does more than say so. */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -25,6 +27,7 @@ const IN_PLAIN_WORDS: Record<string, string> = {
   PASSWORD_TOO_LONG: 'Use at most 128 characters.',
   INVALID_EMAIL: 'Enter an email address like name@example.com.',
   INVALID_TOKEN: 'That link has expired or has already been used.',
+  EMAIL_NOT_VERIFIED: 'Confirm your email address first.',
 };
 
 export async function send<T = unknown>(
@@ -57,7 +60,12 @@ export async function send<T = unknown>(
     if (method !== 'GET') window.dispatchEvent(new Event(CHANGED));
     return body as T;
   }
-  throw new Problem(explain(response.status, body), response.status, body?.fields);
+  throw new Problem(
+    explain(response.status, body),
+    response.status,
+    body?.fields,
+    body?.code,
+  );
 }
 
 interface Refusal {

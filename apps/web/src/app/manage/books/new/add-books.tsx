@@ -13,8 +13,11 @@ export function AddBooks({ cities }: { cities: string[] }) {
       <div role="status">
         {last && (
           <p className="panel mb-10">
-            <bdi>{last.title}</bdi> is on the shelf in{' '}
-            <bdi>{last.city.name}</bdi>. Add another below, or{' '}
+            <Link href={`/manage/books/${last.id}`} className="underline">
+              <bdi>{last.title}</bdi>
+            </Link>{' '}
+            is on the shelf in <bdi>{last.city.name}</bdi>. Add another below,
+            or{' '}
             <Link href="/manage/books" className="underline">
               see all the books
             </Link>

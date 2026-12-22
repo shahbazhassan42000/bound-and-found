@@ -29,7 +29,11 @@ export class LocationsService {
       .from(location)
       .innerJoin(
         book,
-        and(eq(book.locationId, location.id), isNull(book.removedAt)),
+        and(
+          eq(book.locationId, location.id),
+          isNull(book.removedAt),
+          isNull(book.hiddenAt),
+        ),
       )
       .groupBy(location.id)
       .orderBy(desc(count(book.id)), asc(location.name));

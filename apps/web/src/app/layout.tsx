@@ -31,10 +31,12 @@ export default async function RootLayout({
 }: {
   children: ReactNode;
 }) {
-  const [me, jar] = await Promise.all([getMe(), cookies()]);
+  const [me, jar, cities] = await Promise.all([
+    getMe(),
+    cookies(),
+    getCities(),
+  ]);
   const remembered = jar.get('city');
-  // Librarians look after every city, so they are not in one.
-  const showsCity = me?.role !== 'admin' && me?.role !== 'librarian';
 
   return (
     <html lang="en" className={`${jacques.variable} ${itim.variable}`}>
@@ -42,14 +44,12 @@ export default async function RootLayout({
         <a href="#main" className="skip-link">
           Skip to the page
         </a>
-        {showsCity && (
-          <CityBar
-            cities={await getCities()}
-            city={me ? (me.city?.name ?? null) : (remembered?.value || null)}
-            asked={remembered !== undefined}
-            signedIn={me !== null}
-          />
-        )}
+        <CityBar
+          cities={cities}
+          city={me ? (me.city?.name ?? null) : remembered?.value || null}
+          asked={remembered !== undefined}
+          signedIn={me !== null}
+        />
         <Header me={me} />
         <main id="main" className="flex flex-1 flex-col overflow-x-clip">
           {children}

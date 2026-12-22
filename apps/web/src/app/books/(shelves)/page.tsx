@@ -1,22 +1,23 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { CatalogueBook, Page } from '@contract';
-import { BookSearch, STATUS, statusOf } from '@/components/book-search';
 import { CityPicker } from '@/components/city-picker';
 import { Cover } from '@/components/cover';
 import { NarrowPage } from '@/components/narrow-page';
 import { Pager, pageOf } from '@/components/pager';
-import { single, withQuery } from '@/lib/paths';
-import { getCities, read, requireReader } from '@/lib/server-api';
+import { Search } from '@/components/search';
+import { BY_TITLE, STATUS } from '@/lib/book-status';
+import { oneOf, single, withQuery } from '@/lib/paths';
+import { getCities, read, requireSignedIn } from '@/lib/server-api';
 
 export const metadata: Metadata = { title: 'Books' };
 
 const PER_PAGE = 24;
 
 export default async function BooksPage({ searchParams }: PageProps<'/books'>) {
-  const me = await requireReader();
+  const me = await requireSignedIn();
 
-  // Google and SAML do not say where someone lives, so ask before anything else.
+  // Google and SAML do not say where someone lives, and librarians never had to.
   if (!me.city) {
     return (
       <NarrowPage
@@ -30,7 +31,7 @@ export default async function BooksPage({ searchParams }: PageProps<'/books'>) {
 
   const query = await searchParams;
   const q = single(query.q).slice(0, 100);
-  const status = statusOf(single(query.status));
+  const status = oneOf(STATUS, single(query.status));
   const page = pageOf(single(query.page));
   const { items, total } = await read<Page<CatalogueBook>>(
     withQuery('/api/books', { q, status, page }),
@@ -42,7 +43,12 @@ export default async function BooksPage({ searchParams }: PageProps<'/books'>) {
         Books in <bdi>{me.city.name}</bdi>
       </h1>
       <div className="mt-7">
-        <BookSearch path="/books" q={q} status={status} />
+        <Search
+          path="/books"
+          prompt={BY_TITLE}
+          q={q}
+          filter={{ name: 'status', value: status, choices: STATUS }}
+        />
       </div>
       {items.length > 0 ? (
         <>

@@ -5,8 +5,8 @@ import {
   librariansWanting,
   wants,
 } from '../alerts/who-wants.js';
+import { isActiveStaff } from '../common/accounts.js';
 import { clubClock, type Day, DAY_MS } from '../common/dates.js';
-import { isActiveStaff } from '../common/staff.js';
 import type { Database } from '../database/client.js';
 import {
   alertSettings,
@@ -25,6 +25,13 @@ import {
   overdueReader,
   scheduledReminder,
 } from '../mail/templates.js';
+import {
+  askedAt,
+  isLastAsked,
+  longestWaitFirst,
+  moreTime,
+  needsAnswer,
+} from '../requests/request-rows.js';
 import { followUpFor, isReminderDay } from './when.js';
 
 /** Nobody wants a reminder at midnight. */
@@ -92,8 +99,17 @@ async function followUpLoans({ db, now, deliver }: Step) {
       id: borrowRequest.id,
       dueAt: borrowRequest.dueAt,
       lentAt: borrowRequest.respondedAt,
+      moreTime: {
+        status: moreTime.status,
+        until: moreTime.until,
+        answeredAt: moreTime.respondedAt,
+      },
       reader: { name: user.name, email: user.email },
-      approver: { email: approver.email, role: approver.role },
+      approver: {
+        email: approver.email,
+        role: approver.role,
+        haltedAt: approver.haltedAt,
+      },
       approverWantsLoans: wants('loans'),
       book: {
         title: book.title,
@@ -109,6 +125,7 @@ async function followUpLoans({ db, now, deliver }: Step) {
     .innerJoin(user, eq(user.id, borrowRequest.readerId))
     .leftJoin(approver, eq(approver.id, borrowRequest.respondedBy))
     .leftJoin(alertSettings, eq(alertSettings.userId, approver.id))
+    .leftJoin(moreTime, isLastAsked)
     .where(
       and(
         eq(borrowRequest.status, 'lent'),
@@ -119,21 +136,24 @@ async function followUpLoans({ db, now, deliver }: Step) {
 
   let admins: string[] | undefined;
   for (const loan of loans) {
-    const { id, dueAt, lentAt, reader, approver, book } = loan;
+    const { id, dueAt, lentAt, moreTime, reader, approver, book } = loan;
     if (!dueAt) continue;
     const dueDay = clubClock(dueAt).day;
     const followUp = followUpFor(dueDay, today);
     if (!followUp) continue;
 
     // A short loan starts inside the "due soon" window. The email that lent
-    // the book already gave the date, so give it a day.
-    const justLent =
-      lentAt !== null && now.getTime() - lentAt.getTime() < ABOUT_A_DAY_MS;
-    if (followUp.kind === 'due-soon' && justLent) continue;
+    // the book, or answered about more time, already gave the date, so give it
+    // a day.
+    const lastToldAt = moreTime?.answeredAt ?? lentAt;
+    const justTold =
+      lastToldAt !== null &&
+      now.getTime() - lastToldAt.getTime() < ABOUT_A_DAY_MS;
+    if (followUp.kind === 'due-soon' && justTold) continue;
 
     // Whoever lent the book follows it up. If they have left, the admins do.
     let librarians: string[];
-    if (approver && approver.role !== 'reader') {
+    if (approver && approver.role !== 'reader' && !approver.haltedAt) {
       librarians = loan.approverWantsLoans ? [approver.email] : [];
     } else {
       admins ??= await librariansWanting(db, 'loans', eq(user.role, 'admin'));
@@ -144,7 +164,8 @@ async function followUpLoans({ db, now, deliver }: Step) {
       followUp.kind === 'overdue'
         ? `overdue:${id}:${dueDay}:${followUp.notice}`
         : `due-soon:${id}:${dueDay}`;
-    const facts = { book, reader, dueAt };
+    const askedUntil = moreTime?.status === 'pending' ? moreTime.until : null;
+    const facts = { book, reader, dueAt, askedUntil };
     const [toReader, toLibrarian] =
       followUp.kind === 'overdue'
         ? [
@@ -161,24 +182,27 @@ async function followUpLoans({ db, now, deliver }: Step) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Requests nobody has answered                                        */
+/* Requests nobody has answered, for a book or for more time           */
 /* ------------------------------------------------------------------ */
 
 async function chaseUnanswered({ db, now, deliver }: Step) {
-  const pending = await db
+  const unanswered = await db
     .select({
       title: book.title,
       readerName: user.name,
-      askedAt: borrowRequest.createdAt,
+      status: borrowRequest.status,
+      askedAt,
     })
     .from(borrowRequest)
     .innerJoin(book, eq(book.id, borrowRequest.bookId))
     .innerJoin(user, eq(user.id, borrowRequest.readerId))
-    .where(eq(borrowRequest.status, 'pending'))
-    .orderBy(asc(borrowRequest.createdAt), asc(borrowRequest.id));
-  const waiting = pending.map(({ title, readerName, askedAt }) => ({
+    .leftJoin(moreTime, isLastAsked)
+    .where(needsAnswer)
+    .orderBy(...longestWaitFirst);
+  const waiting = unanswered.map(({ title, readerName, status, askedAt }) => ({
     title,
     readerName,
+    forMoreTime: status === 'lent',
     waitingDays: Math.floor((now.getTime() - askedAt.getTime()) / DAY_MS),
   }));
   const overADay = waiting.filter(({ waitingDays }) => waitingDays >= 1);

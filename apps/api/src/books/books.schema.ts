@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { pageNumber, searchTerm } from '../common/search.js';
 import { cityName } from '../locations/locations.service.js';
 
 const optionalText = (max: number) =>
@@ -35,21 +36,22 @@ export const bookForm = z.object({
 });
 export type BookForm = z.infer<typeof bookForm>;
 
-const page = z.coerce.number().int().min(1).max(1000).default(1);
-const q = z
-  .string()
-  .trim()
-  .max(100)
-  .optional()
-  .transform((value) => value || undefined);
-const status = z.enum(['available', 'requested', 'lent']).optional();
+const status = z.enum(['available', 'requested', 'lent']);
 
-export const catalogueQuery = z.object({ q, status, page });
+export const catalogueQuery = z.object({
+  q: searchTerm,
+  status: status.optional(),
+  page: pageNumber,
+});
 export type CatalogueQuery = z.infer<typeof catalogueQuery>;
 
 export const manageQuery = catalogueQuery.extend({
+  status: z.enum([...status.options, 'hidden']).optional(),
   city: z.coerce.number().int().positive().optional(),
 });
 export type ManageQuery = z.infer<typeof manageQuery>;
+
+export const shelfForm = z.object({ hidden: z.boolean() });
+export type ShelfForm = z.infer<typeof shelfForm>;
 
 export const idParam = z.coerce.number().int().positive().max(2_147_483_647);

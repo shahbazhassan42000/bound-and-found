@@ -26,6 +26,8 @@ const schema = z.object({
   ADMIN_NAME: z.string().default('Club admin'),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
+  /** "true" asks for a birthday, phone number and so on at every sign-in. */
+  GOOGLE_ASK_FOR_DETAILS: z.stringbool().default(false),
 
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().default(465),

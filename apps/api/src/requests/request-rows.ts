@@ -1,11 +1,18 @@
-import { eq, sql } from 'drizzle-orm';
+import { eq, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isOverdue } from '../common/dates.js';
-import type { ManagedRequest, MyRequest } from '../contract.js';
+import type {
+  ManagedRequest,
+  MoreTime,
+  MyRequest,
+  PastRequest,
+} from '../contract.js';
 import type { Database } from '../database/client.js';
 import {
   book,
+  bookWatch,
   borrowRequest,
+  loanExtension,
   location,
   profile,
   user,
@@ -37,6 +44,49 @@ const queueLength = sql<number | null>`
       and queued.status = 'pending'
   ) end`;
 
+/** The last time a reader asked for more time, for a query to join. */
+export const moreTime = alias(loanExtension, 'more_time');
+export const isLastAsked = sql`${moreTime.id} = (
+  select max(asked.id) from ${loanExtension} asked
+  where asked.request_id = ${borrowRequest.id}
+)`;
+
+/** A request for a book, or for more time with one, that has no answer yet. */
+export const needsAnswer = sql`(
+  ${borrowRequest.status} = 'pending'
+  or exists (
+    select 1 from ${loanExtension} asked
+    where asked.request_id = ${borrowRequest.id} and asked.status = 'pending'
+  )
+)`;
+
+/** When they asked for whatever is unanswered. Needs `moreTime` joined. */
+export const askedAt = sql<Date>`
+  case when ${moreTime.status} = 'pending' then ${moreTime.createdAt}
+  else ${borrowRequest.createdAt} end`.mapWith(borrowRequest.createdAt);
+
+/** Whoever has waited longest is at the top. */
+export const longestWaitFirst = [
+  sql`${askedAt} asc`,
+  sql`${borrowRequest.id} asc`,
+];
+
+const firstDueAt = sql`(
+  select given.previous_due_at from ${loanExtension} given
+  where given.request_id = ${borrowRequest.id} and given.status = 'granted'
+  order by given.id limit 1
+)`.mapWith(borrowRequest.dueAt) as SQL<Date | null>;
+
+/** The readers that claimWatchers will find when it comes back. */
+const watchers = sql<number>`
+  case when ${borrowRequest.status} = 'lent' then (
+    select count(*)::int from ${bookWatch} watch
+    inner join ${user} watcher on watcher.id = watch.reader_id
+    where watch.book_id = ${book.id}
+      and watch.told_at is null
+      and watcher.location_id = ${book.locationId}
+  ) else 0 end`;
+
 const shared = {
   id: borrowRequest.id,
   status: borrowRequest.status,
@@ -55,14 +105,31 @@ const shared = {
   ownerName: book.ownerName,
   ownerContact: book.ownerContact,
   cityName: location.name,
+  moreTime: {
+    status: moreTime.status,
+    until: moreTime.until,
+    readerNote: moreTime.readerNote,
+    askedAt: moreTime.createdAt,
+    answeredAt: moreTime.respondedAt,
+    librarianNote: moreTime.librarianNote,
+  },
 };
 
 export const selectMine = (db: Database) =>
   db
-    .select(shared)
+    .select({
+      ...shared,
+      listed: sql<boolean>`(
+        ${book.removedAt} is null
+        and ${book.hiddenAt} is null
+        and ${book.locationId} is not distinct from ${user.locationId}
+      )`,
+    })
     .from(borrowRequest)
     .innerJoin(book, eq(book.id, borrowRequest.bookId))
     .innerJoin(location, eq(location.id, book.locationId))
+    .innerJoin(user, eq(user.id, borrowRequest.readerId))
+    .leftJoin(moreTime, isLastAsked)
     .$dynamic();
 
 export const selectManaged = (db: Database) =>
@@ -70,6 +137,7 @@ export const selectManaged = (db: Database) =>
     .select({
       ...shared,
       borrowDays: book.borrowDays,
+      hidden: sql<boolean>`${book.hiddenAt} is not null`,
       queueLength,
       readerId: user.id,
       readerName: user.name,
@@ -77,22 +145,34 @@ export const selectManaged = (db: Database) =>
       readerTag: profile.tag,
       readerCityName: readerCity.name,
       respondedByName: responder.name,
+      firstDueAt,
+      watchers,
     })
     .from(borrowRequest)
     .innerJoin(book, eq(book.id, borrowRequest.bookId))
     .innerJoin(location, eq(location.id, book.locationId))
-    .innerJoin(user, eq(user.id, borrowRequest.readerId))
+    .leftJoin(user, eq(user.id, borrowRequest.readerId))
     .leftJoin(profile, eq(profile.userId, user.id))
     .leftJoin(readerCity, eq(readerCity.id, user.locationId))
     .leftJoin(responder, eq(responder.id, borrowRequest.respondedBy))
+    .leftJoin(moreTime, isLastAsked)
     .$dynamic();
 
-export type MyRow = Awaited<ReturnType<typeof selectMine>>[number];
-export type ManagedRow = Awaited<ReturnType<typeof selectManaged>>[number];
+type MyRow = Awaited<ReturnType<typeof selectMine>>[number];
+type ManagedRow = Awaited<ReturnType<typeof selectManaged>>[number];
+type SharedRow = Pick<MyRow, keyof typeof shared>;
 
 const iso = (date: Date | null) => date?.toISOString() ?? null;
 
-function common(row: MyRow) {
+const toMoreTime = (asked: SharedRow['moreTime']): MoreTime | null =>
+  asked && {
+    ...asked,
+    until: asked.until.toISOString(),
+    askedAt: asked.askedAt.toISOString(),
+    answeredAt: iso(asked.answeredAt),
+  };
+
+function common(row: SharedRow) {
   return {
     id: row.id,
     status: row.status,
@@ -105,10 +185,11 @@ function common(row: MyRow) {
     returnedAt: iso(row.returnedAt),
     overdue: isOverdue(row.dueAt, row.status),
     position: row.position,
+    moreTime: toMoreTime(row.moreTime),
   };
 }
 
-const bookOf = (row: MyRow) => ({
+const bookOf = (row: SharedRow) => ({
   id: row.bookId,
   title: row.title,
   author: row.author,
@@ -119,25 +200,39 @@ const bookOf = (row: MyRow) => ({
 
 export const toMyRequest = (row: MyRow): MyRequest => ({
   ...common(row),
-  book: bookOf(row),
+  book: { ...bookOf(row), listed: row.listed },
   // An owner's phone number is for the person holding their book, no one else.
   ownerContact: row.status === 'lent' ? row.ownerContact : null,
 });
 
-export const toManagedRequest = (row: ManagedRow): ManagedRequest => ({
+const readerOf = (row: ManagedRow): PastRequest['reader'] =>
+  row.readerId !== null && row.readerName !== null && row.readerEmail !== null
+    ? {
+        id: row.readerId,
+        name: row.readerName,
+        email: row.readerEmail,
+        tag: row.readerTag,
+        cityName: row.readerCityName,
+      }
+    : null;
+
+export const toPastRequest = (row: ManagedRow): PastRequest => ({
   ...common(row),
   book: {
     ...bookOf(row),
     ownerContact: row.ownerContact,
     borrowDays: row.borrowDays,
+    hidden: row.hidden,
   },
-  reader: {
-    id: row.readerId,
-    name: row.readerName,
-    email: row.readerEmail,
-    tag: row.readerTag,
-    cityName: row.readerCityName,
-  },
+  reader: readerOf(row),
   respondedByName: row.respondedByName,
   queueLength: row.queueLength,
+  firstDueAt: iso(row.firstDueAt),
+  watchers: row.watchers,
+});
+
+/** Nobody can be removed while a request of theirs is open, so it has a reader. */
+export const toManagedRequest = (row: ManagedRow): ManagedRequest => ({
+  ...toPastRequest(row),
+  reader: readerOf(row)!,
 });

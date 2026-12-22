@@ -12,8 +12,11 @@ import { MailModule } from './mail/mail.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PicturesModule } from './pictures/pictures.module.js';
 import { ProfilesModule } from './profiles/profiles.module.js';
+import { ReadersModule } from './readers/readers.module.js';
 import { RequestsModule } from './requests/requests.module.js';
 import { SsoModule } from './sso/sso.module.js';
+import { UsersModule } from './users/users.module.js';
+import { WatchesModule } from './watches/watches.module.js';
 
 @Module({
   imports: [
@@ -27,8 +30,11 @@ import { SsoModule } from './sso/sso.module.js';
     CoversModule,
     BooksModule,
     RequestsModule,
+    WatchesModule,
     NotificationsModule,
     AlertsModule,
+    ReadersModule,
+    UsersModule,
     LibrariansModule,
     SsoModule,
   ],

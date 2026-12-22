@@ -1,24 +1,25 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, notInArray, type SQL, sql } from 'drizzle-orm';
 import { librariansWanting } from '../alerts/who-wants.js';
 import type { SessionUser } from '../common/access.js';
-import { addDays, clubClock, endOfClubDay } from '../common/dates.js';
 import type {
   ManagedRequest,
   MyRequest,
   Page,
+  PastRequest,
   RequestCounts,
 } from '../contract.js';
-import type { Database, Transaction } from '../database/client.js';
+import type { Database } from '../database/client.js';
 import { InjectDatabase } from '../database/database.module.js';
-import { borrowRequest, user } from '../database/schema.js';
+import {
+  bookWatch,
+  borrowRequest,
+  loanExtension,
+  user,
+} from '../database/schema.js';
 import { Mailer } from '../mail/mailer.js';
 import {
+  bookBack,
   type Email,
   loanConfirmed,
   newRequest,
@@ -26,21 +27,34 @@ import {
   requestDeclined,
   requestPassedOver,
 } from '../mail/templates.js';
-import { closePending, lockBook, refreshStatus } from './book-queue.js';
 import {
+  alreadyAnswered,
+  claimWatchers,
+  closePending,
+  findRequest,
+  lockBook,
+  noSuchRequest,
+  notOnTheirShelves,
+  refreshStatus,
+} from './book-queue.js';
+import { dueDate, returnTime } from './loan-dates.js';
+import {
+  longestWaitFirst,
+  needsAnswer,
   selectManaged,
   selectMine,
   toManagedRequest,
   toMyRequest,
+  toPastRequest,
 } from './request-rows.js';
 import type {
-  AcceptForm,
   DeclineForm,
+  DueDateForm,
   ManageQuery,
   RequestForm,
+  ReturnForm,
 } from './requests.schema.js';
 
-const LONGEST_LOAN_DAYS = 365;
 const PAGE_SIZE = { pending: 200, loans: 200, history: 30 };
 
 @Injectable()
@@ -60,10 +74,8 @@ export class RequestsService {
     const { id, book, requestedDays, position } = await this.db.transaction(
       async (tx) => {
         const locked = await lockBook(tx, bookId);
-        if (locked.locationId !== reader.locationId) {
-          throw new NotFoundException(
-            'That book is not on the shelves in your city',
-          );
+        if (locked.hiddenAt || locked.locationId !== reader.locationId) {
+          throw notOnTheirShelves();
         }
 
         const queue = await tx
@@ -83,6 +95,15 @@ export class RequestsService {
             'This book is out on loan. Ask again once it is back.',
           );
         }
+        // They came back for it, so there is nothing left to tell them.
+        await tx
+          .delete(bookWatch)
+          .where(
+            and(
+              eq(bookWatch.bookId, bookId),
+              eq(bookWatch.readerId, reader.id),
+            ),
+          );
 
         // A second reader can still get here if both had the page open while
         // the book was available. They join the queue behind the first.
@@ -132,7 +153,7 @@ export class RequestsService {
   /** A reader can change their mind until a librarian answers. */
   async cancel(readerId: string, id: number): Promise<MyRequest> {
     await this.db.transaction(async (tx) => {
-      const found = await this.find(tx, id);
+      const found = await findRequest(tx, id);
       if (!found || found.readerId !== readerId) throw noSuchRequest();
       await lockBook(tx, found.bookId);
       const cancelled = await tx
@@ -148,7 +169,7 @@ export class RequestsService {
     return this.mineById(readerId, id);
   }
 
-  private async mineById(readerId: string, id: number): Promise<MyRequest> {
+  async mineById(readerId: string, id: number): Promise<MyRequest> {
     const [row] = await selectMine(this.db).where(
       and(eq(borrowRequest.id, id), eq(borrowRequest.readerId, readerId)),
     );
@@ -158,13 +179,10 @@ export class RequestsService {
 
   /* ----------------------------- librarians ---------------------------- */
 
-  async managed({ view, page }: ManageQuery): Promise<Page<ManagedRequest>> {
+  /** Requests to answer, books on loan, or everything that is over. */
+  async managed({ view, page }: ManageQuery): Promise<Page<PastRequest>> {
     const { where, order } = {
-      // Whoever asked first is at the top.
-      pending: {
-        where: eq(borrowRequest.status, 'pending'),
-        order: [asc(borrowRequest.createdAt), asc(borrowRequest.id)],
-      },
+      pending: { where: needsAnswer, order: longestWaitFirst },
       loans: {
         where: eq(borrowRequest.status, 'lent'),
         order: [asc(borrowRequest.dueAt), asc(borrowRequest.id)],
@@ -188,7 +206,7 @@ export class RequestsService {
         .offset((page - 1) * size),
       this.db.$count(borrowRequest, where),
     ]);
-    return { items: rows.map(toManagedRequest), total };
+    return { items: rows.map(toPastRequest), total };
   }
 
   async counts(): Promise<RequestCounts> {
@@ -196,7 +214,7 @@ export class RequestsService {
       sql<number>`count(*) filter (where ${condition})::int`;
     const [counts] = await this.db
       .select({
-        pending: is(sql`${borrowRequest.status} = 'pending'`),
+        pending: is(needsAnswer),
         lent: is(sql`${borrowRequest.status} = 'lent'`),
         overdue: is(
           sql`${borrowRequest.status} = 'lent' and ${borrowRequest.dueAt} < now()`,
@@ -213,20 +231,13 @@ export class RequestsService {
   async accept(
     librarian: SessionUser,
     id: number,
-    form: AcceptForm,
+    form: DueDateForm,
   ): Promise<ManagedRequest> {
-    const today = clubClock(new Date()).day;
-    if (form.dueOn < today) {
-      throw new BadRequestException('Choose a return date from today onwards');
-    }
-    if (form.dueOn > addDays(today, LONGEST_LOAN_DAYS)) {
-      throw new BadRequestException('Choose a return date within a year');
-    }
-    const dueAt = endOfClubDay(form.dueOn);
+    const dueAt = dueDate(form.dueOn);
 
     const { book, reader, passedOver } = await this.db.transaction(
       async (tx) => {
-        const found = await this.find(tx, id);
+        const found = await findRequest(tx, id);
         if (!found) throw noSuchRequest();
         const locked = await lockBook(tx, found.bookId);
 
@@ -241,7 +252,7 @@ export class RequestsService {
           )
           .orderBy(asc(borrowRequest.createdAt), asc(borrowRequest.id))
           .limit(1);
-        const current = await this.find(tx, id);
+        const current = await findRequest(tx, id);
         if (current?.status !== 'pending') throw alreadyAnswered();
         if (first?.id !== id) {
           throw new ConflictException(
@@ -298,7 +309,7 @@ export class RequestsService {
     form: DeclineForm,
   ): Promise<ManagedRequest> {
     const { book, reader } = await this.db.transaction(async (tx) => {
-      const found = await this.find(tx, id);
+      const found = await findRequest(tx, id);
       if (!found) throw noSuchRequest();
       const locked = await lockBook(tx, found.bookId);
       const declined = await tx
@@ -332,50 +343,58 @@ export class RequestsService {
     return this.managedById(id);
   }
 
-  async markReturned(id: number): Promise<ManagedRequest> {
-    await this.db.transaction(async (tx) => {
-      const found = await this.find(tx, id);
+  /** Puts the book back on the shelf, and tells whoever was waiting for it. */
+  async markReturned(
+    id: number,
+    { returnedOn }: ReturnForm,
+  ): Promise<ManagedRequest> {
+    const { book, watchers } = await this.db.transaction(async (tx) => {
+      const found = await findRequest(tx, id);
       if (!found) throw noSuchRequest();
-      await lockBook(tx, found.bookId);
+      const locked = await lockBook(tx, found.bookId);
       const returned = await tx
         .update(borrowRequest)
-        .set({ status: 'returned', returnedAt: new Date() })
+        .set({
+          status: 'returned',
+          returnedAt: returnTime(returnedOn, found.lentAt),
+        })
         .where(and(eq(borrowRequest.id, id), eq(borrowRequest.status, 'lent')))
         .returning({ id: borrowRequest.id });
       if (returned.length === 0) {
         throw new ConflictException('This book is not out on loan');
       }
+      // They no longer need the time they were asking for.
+      await tx
+        .delete(loanExtension)
+        .where(
+          and(
+            eq(loanExtension.requestId, id),
+            eq(loanExtension.status, 'pending'),
+          ),
+        );
       await refreshStatus(tx, found.bookId);
+      // Nobody can ask for a hidden book. They hear once it is shown again.
+      const watchers = locked.hiddenAt ? [] : await claimWatchers(tx, locked);
+      return { book: locked, watchers };
     });
+
+    this.mailer.sendLater(
+      watchers.map((reader) => ({
+        to: reader.email,
+        email: bookBack({ book, reader }),
+      })),
+    );
     return this.managedById(id);
   }
 
-  private async managedById(id: number): Promise<ManagedRequest> {
+  async managedById(id: number): Promise<ManagedRequest> {
     const [row] = await selectManaged(this.db).where(eq(borrowRequest.id, id));
     if (!row) throw noSuchRequest();
     return toManagedRequest(row);
   }
 
-  private async find(tx: Transaction, id: number) {
-    const [found] = await tx
-      .select({
-        bookId: borrowRequest.bookId,
-        readerId: borrowRequest.readerId,
-        status: borrowRequest.status,
-        reader: { name: user.name, email: user.email },
-      })
-      .from(borrowRequest)
-      .innerJoin(user, eq(user.id, borrowRequest.readerId))
-      .where(eq(borrowRequest.id, id));
-    return found;
-  }
-
   /** Readers always get their emails. Librarians can turn theirs off. */
-  private alertLibrarians(
-    alert: 'newRequests' | 'loans',
-    email: Email,
-    who?: SQL,
-  ) {
+  alertLibrarians(alert: 'newRequests' | 'loans', email: Email, who?: SQL) {
     this.mailer.sendLater(
       librariansWanting(this.db, alert, who).then((addresses) =>
         addresses.map((to) => ({ to, email })),
@@ -383,7 +402,3 @@ export class RequestsService {
     );
   }
 }
-
-const noSuchRequest = () => new NotFoundException('That request does not exist');
-const alreadyAnswered = () =>
-  new ConflictException('That request has already been answered');

@@ -49,8 +49,10 @@ export class AuthGuard implements CanActivate {
     const session = await this.auth.api.getSession({
       headers: fromNodeHeaders(request.headers),
     });
-    if (!session) throw new UnauthorizedException('Sign in to continue');
-    const user = session.user as SessionUser;
+    const user = session?.user as SessionUser | undefined;
+    if (!user?.emailVerified || user.haltedAt) {
+      throw new UnauthorizedException('Sign in to continue');
+    }
     request.user = user;
 
     const roles = this.reflector.getAllAndOverride(Roles, targets);

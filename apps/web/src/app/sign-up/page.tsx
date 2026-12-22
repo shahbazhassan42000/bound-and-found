@@ -1,13 +1,10 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { SignInOptions } from '@contract';
-import { NarrowPage } from '@/components/narrow-page';
-import { OtherWaysIn } from '@/components/other-ways-in';
-import { homeFor, safeNext, withQuery } from '@/lib/paths';
+import { homeFor, safeNext } from '@/lib/paths';
 import { getCities, getMe, read } from '@/lib/server-api';
-import { SignUpForm } from './sign-up-form';
+import { SignUp } from './sign-up';
 
 export const metadata: Metadata = { title: 'Join the club' };
 
@@ -25,22 +22,11 @@ export default async function SignUpPage({
   ]);
 
   return (
-    <NarrowPage
-      title="Join the club"
-      intro="It is free. Once you are in, you can see and ask for every book in your city."
-    >
-      <SignUpForm
-        next={next}
-        city={jar.get('city')?.value ?? ''}
-        cities={cities.map(({ name }) => name)}
-      />
-      <OtherWaysIn options={options} next={next} />
-      <p className="text-center text-[17px]">
-        Already a member?{' '}
-        <Link href={withQuery('/sign-in', { next })} className="link">
-          Sign in
-        </Link>
-      </p>
-    </NarrowPage>
+    <SignUp
+      next={next}
+      options={options}
+      city={jar.get('city')?.value ?? ''}
+      cities={cities.map(({ name }) => name)}
+    />
   );
 }

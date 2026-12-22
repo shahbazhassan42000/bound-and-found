@@ -28,7 +28,7 @@ export default async function AlertsPage() {
         </div>
       )}
       <div className="mt-9">
-        <AlertsForm settings={settings} />
+        <AlertsForm settings={settings} isAdmin={me.role === 'admin'} />
       </div>
     </>
   );

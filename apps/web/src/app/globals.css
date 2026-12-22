@@ -166,6 +166,35 @@
     outline-offset: 2px;
   }
 
+  /* Two sides of one library. The half they are on is filled in. */
+  .switch {
+    display: flex;
+    overflow: hidden;
+    border: 1px solid var(--color-burgundy);
+    border-radius: 10px;
+    font-size: 15px;
+  }
+  .switch > a {
+    flex: 1;
+    padding: 6px 14px;
+    color: var(--color-slate);
+    text-align: center;
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+  }
+  .switch > a:hover {
+    background: color-mix(in srgb, var(--color-burgundy) 8%, var(--color-paper));
+  }
+  .switch > a:focus-visible {
+    outline-offset: -4px;
+  }
+  .switch > a[aria-current] {
+    background: var(--color-burgundy);
+    color: var(--color-paper);
+    outline-color: var(--color-paper);
+  }
+
   /* ------------------------------- forms ------------------------------- */
   .label {
     display: block;
@@ -236,10 +265,11 @@
     background: rgb(0 0 0 / 0.45);
   }
 
-  /* The bell's panel hangs from the bell. A browser that cannot anchor it shows
-     it in the middle of the page instead. */
-  .bell-panel {
-    width: min(410px, calc(100vw - 32px));
+  /* The bell and the profile picture each open a panel that hangs from the
+     corner they are in. A browser that cannot anchor it shows it in the middle
+     of the page instead. */
+  .drop {
+    max-width: calc(100vw - 48px);
     max-height: min(580px, calc(100dvh - 48px));
     padding: 20px;
     overflow-y: auto;
@@ -250,11 +280,11 @@
     color: var(--color-ink);
   }
   @supports (position-area: bottom span-left) {
-    .bell-button {
-      anchor-name: --bell;
+    .corner {
+      anchor-name: --corner;
     }
-    .bell-panel {
-      position-anchor: --bell;
+    .drop {
+      position-anchor: --corner;
       position-area: bottom span-left;
       inset: auto;
       margin: 8px 0 0;
@@ -438,7 +468,8 @@
     opacity: 0.55;
   }
 
-  .label-late {
+  .label-late,
+  .label-note {
     display: inline-block;
     padding: 1px 10px 2px;
     border-radius: 4px;
@@ -446,6 +477,10 @@
     color: var(--color-paper);
     font-size: 15px;
     white-space: nowrap;
+  }
+  /* Something to know, such as a hidden book. Nothing is wrong. */
+  .label-note {
+    background: var(--color-slate);
   }
 
   /* ------------------------ the membership card ------------------------ */
@@ -474,6 +509,20 @@
     background: var(--color-slate);
     color: var(--color-paper);
     font-size: 46px;
+    line-height: 1;
+  }
+  /* The same, small and round. */
+  .avatar {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 40px;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 50%;
+    background: var(--color-slate);
+    color: var(--color-paper);
+    font-size: 16px;
     line-height: 1;
   }
   /* A few words tied to someone's name, with a hole for the string. */

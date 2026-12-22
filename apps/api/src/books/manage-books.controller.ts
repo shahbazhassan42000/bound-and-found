@@ -18,6 +18,8 @@ import {
   idParam,
   type ManageQuery,
   manageQuery,
+  type ShelfForm,
+  shelfForm,
 } from './books.schema.js';
 import { BooksService } from './books.service.js';
 
@@ -54,6 +56,15 @@ export class ManageBooksController {
     @UploadedFile() cover?: Express.Multer.File,
   ) {
     return this.books.edit(id, form, cover?.buffer);
+  }
+
+  /** Takes a book off the shelves for a while, or puts it back on them. */
+  @Put(':id/hidden')
+  setHidden(
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: shelfForm }) { hidden }: ShelfForm,
+  ) {
+    return this.books.setHidden(id, hidden);
   }
 
   @Delete(':id')

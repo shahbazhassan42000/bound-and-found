@@ -1,11 +1,15 @@
+import sharp from 'sharp';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
+import { addDays, clubClock } from '../../src/common/dates.js';
 import type { ManagedBook, MyRequest } from '../../src/contract.js';
-import { runSql } from './database.js';
 import {
   addBook,
   joinAsReader,
+  lendNewBook,
+  makeOverdue,
   signInAsAdmin,
   signInAsLibrarian,
+  signUp,
   Visitor,
 } from './support.js';
 
@@ -15,6 +19,7 @@ import {
  */
 
 const CITY = 'Bahawalpur';
+const today = clubClock(new Date()).day;
 type Reader = Awaited<ReturnType<typeof joinAsReader>>;
 
 const ENTITIES: Record<string, string> = {
@@ -106,9 +111,11 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
     expect(await endsUpAt(visitor, `/books/${book.id}`)).toBe(
       `/sign-in?next=%2Fbooks%2F${book.id}`,
     );
-    expect(await endsUpAt(visitor, '/manage/requests')).toBe(
-      '/sign-in?next=%2Fmanage%2Frequests',
-    );
+    for (const page of ['requests', 'profile', 'manage/requests']) {
+      expect(await endsUpAt(visitor, `/${page}`)).toBe(
+        `/sign-in?next=${encodeURIComponent(`/${page}`)}`,
+      );
+    }
     expect(await endsUpAt(first, `/sign-in?next=/books/${book.id}`)).toBe(
       `/books/${book.id}`,
     );
@@ -128,25 +135,109 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
 
   it('take each person to their own side of the library', async () => {
     const admin = await signInAsAdmin();
-    expect(await endsUpAt(first, '/')).toBe('/books');
-    expect(await endsUpAt(librarian, '/')).toBe('/manage/requests');
-    expect(await endsUpAt(librarian, '/books')).toBe('/manage/requests');
-    expect(await endsUpAt(librarian, '/profile')).toBe('/manage/account');
-    for (const path of [
+    const lead = (who: Visitor, paths: string[], to?: string) =>
+      Promise.all(
+        paths.map(async (path) =>
+          expect(await endsUpAt(who, path), path).toBe(to ?? path),
+        ),
+      );
+    const deskPages = [
+      '/',
       '/manage/requests',
       '/manage/books',
       '/manage/books/new',
+      `/manage/books/${book.id}`,
+      `/manage/books/${book.id}/edit`,
+      '/manage/readers',
+      '/manage/users',
       '/manage/alerts',
       '/manage/librarians',
       '/manage/sso',
       '/manage/members/anyone',
+    ];
+    const adminsOnly = ['/manage/users', '/manage/librarians', '/manage/sso'];
+    await Promise.all([
+      lead(first, deskPages, '/books'),
+      lead(librarian, ['/', ...adminsOnly], '/manage/requests'),
+      lead(admin, adminsOnly),
+    ]);
+  });
+
+  it('let librarians change to the reader’s side, and back', async () => {
+    const [omar, admin] = await Promise.all([
+      signInAsLibrarian('Omar Both Sides'),
+      signInAsAdmin(),
+    ]);
+    const sides = (html: string) =>
+      /<nav aria-label="Use the library as".*?<\/nav>/s.exec(html)?.[0] ?? '';
+    const [desk, shelves] = [
+      await open(omar, '/manage/requests'),
+      await open(omar, '/books'),
+    ];
+    expect(wordsOf(sides(desk.html)).trim()).toBe('LibrarianReader');
+    expect(sides(desk.html)).toMatch(/aria-current="true"[^>]*>Librarian</);
+    expect(sides(shelves.html)).toMatch(/aria-current="true"[^>]*>Reader</);
+    expect(sides((await open(admin, '/manage/users')).html)).toContain('Admin');
+    // Readers have only the one.
+    expect(sides((await open(first, '/books')).html)).toBe('');
+
+    // Nobody asked librarians where they live, until now.
+    expect(shelves.words).toContain('Which city are you in?');
+    await omar.put('/api/me/city', { city: CITY });
+    expect((await open(omar, '/books')).words).toContain(`Books in ${CITY}`);
+    for (const [path, says] of [
+      [`/books/${book.id}`, 'Ask for this book'],
+      ['/requests', 'You have not asked for a book yet'],
+      ['/profile', 'See my requests'],
+    ] as const) {
+      expect(await endsUpAt(omar, path)).toBe(path);
+      expect((await open(omar, path)).words).toContain(says);
+    }
+  });
+
+  it('offer Google as a way in, and say why a link brought them back', async () => {
+    const visitor = new Visitor();
+    const [signInPage, signUpPage] = await Promise.all([
+      open(visitor, '/sign-in'),
+      open(visitor, '/sign-up'),
+    ]);
+    expect(signInPage.words).toMatch(
+      /Sign in with Google .*or with your email .*Email .*Password/,
+    );
+    expect(signUpPage.words).toMatch(
+      /Sign up with Google .*or with your email .*Full name .*The city you live in/,
+    );
+    for (const [query, says] of [
+      ['confirmed=1', 'Your email is confirmed. You can sign in.'],
+      ['ready=1', 'Your password is set. Sign in with it.'],
+      ['confirmed=1&error=TOKEN_EXPIRED', 'That link has expired.'],
+      ['error=account_halted', 'Your account is on hold'],
+      ['error=email_not_verified', 'Join with your email instead'],
+      ['error=something_new', 'That sign-in did not go through.'],
     ]) {
-      expect(await endsUpAt(first, path)).toBe('/books');
+      expect((await open(visitor, `/sign-in?${query}`)).words).toContain(says);
     }
-    for (const path of ['/manage/librarians', '/manage/sso']) {
-      expect(await endsUpAt(librarian, path)).toBe('/manage/requests');
-      expect(await endsUpAt(admin, path)).toBe(path);
-    }
+    // Joining is not enough to look around.
+    const early = await signUp('Early Bird', CITY);
+    expect(await endsUpAt(early, '/books')).toBe('/sign-in?next=%2Fbooks');
+  });
+
+  it('show their picture beside the bell, or their initials', async () => {
+    const reader = await joinAsReader('Mina Bano Khan', CITY);
+    const corner = async () =>
+      /aria-label="Your account, Mina Bano Khan".*?<\/button>/s.exec(
+        (await open(reader, '/books')).html,
+      )?.[0];
+    expect(await corner()).toMatch(/aria-hidden="true">MK</);
+
+    const form = new FormData();
+    form.set('name', 'Mina Bano Khan');
+    const face = sharp({
+      create: { width: 9, height: 9, channels: 3, background: '#7a3b3b' },
+    });
+    form.set('photo', new Blob([await face.png().toBuffer()]), 'me.png');
+    await reader.put('/api/me/profile', form);
+    expect(await corner()).toMatch(/<img src="\/api\/photos\/[^"]+\.webp"/);
   });
 
   it('show a reader the shelves of their own city', async () => {
@@ -185,11 +276,17 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
     expect((await open(first, page)).words).toContain(
       'You have asked for this book',
     );
-    const [profile, desk] = await Promise.all([
+    const [waiting, profile, desk] = await Promise.all([
+      open(second, '/requests'),
       open(second, '/profile'),
       open(librarian, '/manage/requests'),
     ]);
-    expect(profile.words).toContain('You are number 2 in line');
+    expect(waiting.words).toMatch(
+      /My requests .*Waiting for an answer .*You are number 2 in line/,
+    );
+    expect(profile.words).toContain(
+      'You have no books just now, and 1 request is waiting for an answer.',
+    );
     expect(desk.words).toMatch(
       /Iqra First .*for 45 days \(30 is usual\).*“For the Eid holidays”.*Accept Decline.*Bilal Second.*Number 2 in line.*Decline/,
     );
@@ -197,17 +294,15 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
     const accepted = await librarian.post(
       `/api/manage/requests/${request.id}/accept`,
       {
-        dueOn: new Date(Date.now() + 40 * 86_400_000)
-          .toISOString()
-          .slice(0, 10),
+        dueOn: addDays(today, 40),
         note: 'Collect it after Friday prayers',
       },
     );
     expect(accepted.status).toBe(200);
 
     const [mine, theirs, loans] = await Promise.all([
-      open(first, '/profile'),
-      open(second, '/profile'),
+      open(first, '/requests'),
+      open(second, '/requests'),
       open(librarian, '/manage/loans'),
     ]);
     expect(mine.words).toContain('With you now');
@@ -223,23 +318,199 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
     expect(loans.words).toContain('With Iqra First');
     expect(loans.words).not.toContain('Overdue return');
 
+    // The reader who missed it can ask to hear when it is back, on its page.
+    expect(theirs.html).toContain(`href="${page}"`);
+
     await makeOverdue(request.id);
-    const [overdueReader, overdueDesk] = await Promise.all([
+    const [overdueReader, ownCard, overdueDesk, readers] = await Promise.all([
+      open(first, '/requests'),
       open(first, '/profile'),
       open(librarian, '/manage/loans'),
+      open(librarian, '/manage/readers?show=overdue&q=iqra'),
     ]);
     expect(overdueReader.words).toContain('Overdue return');
+    expect(ownCard.words).toContain('Returns 1 book overdue now');
+    expect(ownCard.words).toContain('You have 1 book now.');
     expect(overdueDesk.words).toContain('Overdue return');
     expect(overdueDesk.words).toMatch(/On loan\d* ?\d* ?overdue|\d+ overdue/);
+    expect(readers.words).toMatch(
+      /Iqra First .*Borrowed 1 book so far, and has 1 now Ice-Candy-Man ?2 days late/,
+    );
 
     await librarian.post(`/api/manage/requests/${request.id}/return`);
-    const [after, history] = await Promise.all([
+    const { id } = await first.me();
+    const [earlier, after, history, card] = await Promise.all([
+      open(first, '/requests'),
       open(first, '/profile'),
       open(librarian, '/manage/history'),
+      open(librarian, `/manage/members/${id}`),
     ]);
-    expect(after.words).toMatch(/Returned on \d+ \w+ \d{4}\. Thank you/);
-    expect(history.words).toMatch(/Iqra First borrowed it on .* and returned it/);
+    expect(earlier.words).toMatch(
+      /Earlier requests .*Returned on \d+ \w+ \d{4}\. Thank you/,
+    );
+    expect(history.words).toMatch(
+      /Iqra First borrowed it on .* and returned it/,
+    );
     expect(history.words).toContain('another reader had asked first');
+    for (const { words } of [after, card]) {
+      expect(words).toMatch(
+        /Returns 1 book returned, late Ice-Candy-Man, 2 days late in \w+ \d{4}/,
+      );
+    }
+    expect(card.words).toMatch(
+      /Books they have borrowed .*Ice-Candy-Man .*Lent by Parveen Pages .* to .* 2 days late/,
+    );
+  });
+
+  it('tell the story of a book, with names only for librarians', async () => {
+    const reader = await joinAsReader('Sana Once', CITY);
+    const { id, book: hers } = await lendNewBook(librarian, reader, {
+      title: 'Aangan',
+      city: CITY,
+      dueOn: addDays(today, 10),
+    });
+    const [preview, page, untouched, fresh] = await Promise.all([
+      open(librarian, `/manage/books/${hers.id}`),
+      open(second, `/books/${hers.id}`),
+      open(librarian, `/manage/books/${book.id}`),
+      open(second, `/books/${book.id}`),
+    ]);
+    expect(preview.words).toMatch(
+      /Aangan .*Now .*With Sana Once until .*Owner Sara Owner .*Added .* by Parveen Pages .*Lending history Lent once Sana Once Lent by Parveen Pages Out since \d+ \w+ \d{4} Due .*10 days left/,
+    );
+    expect(page.words).toMatch(
+      /Who had it before Lent once Out since \d+ \w+ \d{4}/,
+    );
+    expect(page.html).not.toContain('Sana');
+    expect(untouched.words).toContain('Nobody has borrowed it yet.');
+    expect(fresh.words).toContain('Nobody yet. You could be the first.');
+
+    await librarian.post(`/api/manage/requests/${id}/return`);
+    const { id: readerId } = await reader.me();
+    const [later, member] = await Promise.all([
+      open(librarian, `/manage/books/${hers.id}`),
+      open(librarian, `/manage/members/${readerId}`),
+    ]);
+    for (const { words } of [later, member]) {
+      expect(words).toMatch(/\d{4} to \d+ \w+ \d{4} Returned on time/);
+    }
+  });
+
+  it('keep a hidden book from readers, and say so at the desk', async () => {
+    const shy = await addBook(librarian, {
+      title: 'Not For Now',
+      ownerName: 'Sara Owner',
+      city: CITY,
+    });
+    const page = `/books/${shy.id}`;
+    const hide = (hidden: boolean) =>
+      librarian.put(`/api/manage${page}/hidden`, { hidden });
+    await hide(true);
+    const [shelves, gone, desk, preview] = await Promise.all([
+      open(second, '/books?q=not%20for'),
+      open(second, page),
+      open(librarian, '/manage/books?status=hidden&q=not%20for'),
+      open(librarian, `/manage${page}`),
+    ]);
+    expect(shelves.words).not.toContain('Not For Now');
+    expect(gone.html).toContain(NOT_FOUND);
+    for (const { words } of [desk, preview]) {
+      expect(words).toMatch(
+        /Not For Now .*Hidden Readers cannot see it .*Show to readers/,
+      );
+    }
+    await hide(false);
+    const again = await open(librarian, `/manage${page}`);
+    expect(again.words).toMatch(/Now Available .*Hide from readers/);
+    expect((await open(second, page)).words).toContain('Ask for this book');
+  });
+
+  it('let a reader ask to keep a book longer, and a librarian answer', async () => {
+    const reader = await joinAsReader('Zoya Longer', CITY);
+    const { id } = await lendNewBook(librarian, reader, {
+      title: 'Twilight in Delhi',
+      city: CITY,
+      dueOn: addDays(today, 10),
+    });
+    const longer = `/requests/${id}/more-time`;
+    expect((await open(reader, '/requests')).words).toContain(
+      'Ask for more time',
+    );
+
+    await reader.post(`/api${longer}`, {
+      dueOn: addDays(today, 30),
+      note: 'Halfway through',
+    });
+    const [asking, desk, loans] = await Promise.all([
+      open(reader, '/requests'),
+      open(librarian, '/manage/requests'),
+      open(librarian, '/manage/loans'),
+    ]);
+    expect(asking.words).toMatch(
+      /You asked .* to keep it until \w+ \d+ \w+\. A librarian will answer soon/,
+    );
+    expect(asking.words).not.toContain('Ask for more time');
+    expect(desk.words).toMatch(
+      /Zoya Longer .*Asked .* to keep it until \w+ \d+ \w+ It is due back on \w+ \d+ \w+ “Halfway through” Accept Decline/,
+    );
+    expect(loans.words).toMatch(
+      /They would like to keep it until \w+ \d+ \w+ Accept Decline/,
+    );
+
+    await librarian.post(`/api/manage${longer}/accept`, {
+      dueOn: addDays(today, 20),
+      note: 'A little less than that',
+    });
+    const [given, extended] = await Promise.all([
+      open(reader, '/requests'),
+      open(librarian, '/manage/loans'),
+    ]);
+    expect(given.words).toMatch(
+      /You were given more time .* The librarian wrote A little less than that Ask for more time/,
+    );
+    expect(extended.words).toContain(
+      'They were given more time. It was first due on',
+    );
+  });
+
+  it('tell a reader when a book they are waiting for is back', async () => {
+    const [holder, waiting] = await Promise.all([
+      joinAsReader('Hadi Holder', CITY),
+      joinAsReader('Wania Waiting', CITY),
+    ]);
+    const { id, book: basti } = await lendNewBook(librarian, holder, {
+      title: 'Basti',
+      city: CITY,
+      dueOn: addDays(today, 10),
+    });
+    const page = `/books/${basti.id}`;
+    expect((await open(waiting, page)).words).toContain(
+      'Tell me when it’s back',
+    );
+
+    await waiting.call('PUT', `/api${page}/watch`);
+    const [shelf, requests, loans] = await Promise.all([
+      open(waiting, page),
+      open(waiting, '/requests'),
+      open(librarian, '/manage/loans'),
+    ]);
+    expect(shelf.words).toMatch(
+      /We will email you as soon as it is back on the shelf\..*Stop waiting for it/,
+    );
+    expect(requests.words).toMatch(
+      /Books you are waiting for .*Basti Another reader has it\./,
+    );
+    expect(loans.words).toMatch(
+      /Hadi Holder .*Another reader is waiting for it to come back\./,
+    );
+
+    await librarian.post(`/api/manage/requests/${id}/return`);
+    const [back, again] = await Promise.all([
+      open(waiting, '/requests'),
+      open(waiting, page),
+    ]);
+    expect(back.words).toContain('It is back on the shelf. Ask for it');
+    expect(again.words).toContain('Ask for this book');
   });
 
   it('show a member’s card to them and to librarians, but not all of it', async () => {
@@ -279,6 +550,10 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
 
   it('open every page of the library desk', async () => {
     const admin = await signInAsAdmin();
+    const [{ id }, late] = await Promise.all([
+      second.me(),
+      signUp('Laiba Later', CITY),
+    ]);
     const pages: [path: string, says: string][] = [
       ['/manage/requests', 'to answer'],
       ['/manage/loans', 'on loan'],
@@ -286,11 +561,21 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
       ['/manage/books', 'Add a book'],
       ['/manage/books?q=crow&status=available', 'The Crow Eaters & <Others>'],
       ['/manage/books/new', 'City the owner lives in'],
-      [`/manage/books/${book.id}`, 'Take it off the shelf'],
+      [`/manage/books/${book.id}`, 'Lending history'],
+      [`/manage/books/${book.id}/edit`, 'Remove it from the library'],
+      ['/manage/readers', 'Borrowed'],
+      ['/manage/readers?q=bilal%20second', 'Has not borrowed a book yet'],
+      [`/manage/members/${id}`, 'Back to all readers'],
+      [`/manage/members/${id}`, 'Manage their account'],
+      ['/manage/users', 'Add a reader'],
+      ['/manage/users?q=bilal%20second', 'Put on hold'],
+      [`/manage/users?q=${late.email}`, 'Has not confirmed their email yet'],
       ['/manage/alerts', 'A request has waited more than 24 hours'],
+      ['/manage/alerts', 'Another librarian adds a book'],
       ['/manage/alerts', 'Send me email alerts'],
       ['/manage/account', 'Change my password'],
       ['/manage/account', 'Edit my profile'],
+      ['/manage/account', 'Connect my Google account'],
       ['/manage/librarians', 'Parveen Pages'],
       ['/manage/sso', 'Give their IT team these two addresses'],
     ];
@@ -304,6 +589,43 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
     }
     const missing = await open(admin, '/manage/books/999999');
     expect(missing.html).toContain(NOT_FOUND);
+
+    // What only an admin can do is not offered to a librarian.
+    const [member, alerts] = await Promise.all([
+      open(librarian, `/manage/members/${id}`),
+      open(librarian, '/manage/alerts'),
+    ]);
+    expect(member.words).toContain('Books they have borrowed');
+    expect(member.words).not.toContain('Manage their account');
+    expect(alerts.words).not.toContain('Another librarian adds a book');
+  });
+
+  it('name nobody once they have been removed', async () => {
+    const [admin, reader] = await Promise.all([
+      signInAsAdmin(),
+      joinAsReader('Gone Tomorrow', CITY),
+    ]);
+    const { id, book: theirs } = await lendNewBook(librarian, reader, {
+      title: 'Outlives Its Reader',
+      city: CITY,
+      dueOn: addDays(today, 10),
+    });
+    await librarian.post(`/api/manage/requests/${id}/return`);
+    const { id: readerId } = await reader.me();
+    await admin.delete(`/api/manage/users/${readerId}`);
+    const [preview, history, member] = await Promise.all([
+      open(librarian, `/manage/books/${theirs.id}`),
+      open(librarian, '/manage/history'),
+      open(librarian, `/manage/members/${readerId}`),
+    ]);
+    expect(preview.words).toMatch(/Lent once A former member/);
+    expect(history.words).toMatch(
+      /Outlives Its Reader .*A former member borrowed it on/,
+    );
+    for (const { html } of [preview, history]) {
+      expect(html).not.toContain('Gone Tomorrow');
+    }
+    expect(member.html).toContain(NOT_FOUND);
   });
 
   it('come with their security headers, and are never kept by a cache', async () => {
@@ -316,13 +638,3 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
     expect(api.headers.get('cache-control')).toBe('private, no-store');
   });
 });
-
-/** Waiting for the due date would make for a long test. */
-const makeOverdue = (requestId: number) =>
-  runSql(
-    inject('env').DATABASE_URL_UNPOOLED!,
-    `update borrow_request
-     set due_at = now() - interval '2 days'
-     where id = $1`,
-    [requestId],
-  );

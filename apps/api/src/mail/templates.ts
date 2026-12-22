@@ -125,6 +125,12 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 /* Accounts                                                          */
 /* ---------------------------------------------------------------- */
 
+const passwordPage = (token: string) =>
+  `/set-password?token=${encodeURIComponent(token)}`;
+
+const WORKS_FOR_A_WEEK =
+  'The link works once and expires in 7 days. If it has expired, use "Forgot your password?" on the sign-in page to get a new one.';
+
 export const librarianInvite = (to: { name: string }, token: string) =>
   compose({
     kind: 'librarian-invite',
@@ -133,12 +139,35 @@ export const librarianInvite = (to: { name: string }, token: string) =>
     body: [
       'You have been added as a librarian. Choose a password and you can start adding books and answering requests.',
     ],
-    action: {
-      label: 'Set your password',
-      path: `/set-password?token=${encodeURIComponent(token)}`,
-    },
-    closing:
-      'The link works once and expires in 7 days. If it has expired, use "Forgot your password?" on the sign-in page to get a new one.',
+    action: { label: 'Set your password', path: passwordPage(token) },
+    closing: WORKS_FOR_A_WEEK,
+  });
+
+/** An admin added them as a reader. */
+export const readerInvite = (to: { name: string }, token: string) =>
+  compose({
+    kind: 'reader-invite',
+    subject: 'You have been added to Bound and Found',
+    heading: `Welcome, ${firstName(to.name)}`,
+    body: [
+      'You are now a member of our book club. Choose a password and you can borrow books from other members in your city.',
+    ],
+    action: { label: 'Set your password', path: passwordPage(token) },
+    closing: WORKS_FOR_A_WEEK,
+  });
+
+/** An admin sent them a new link, most likely because they asked for one. */
+export const passwordLink = (to: { name: string }, token: string) =>
+  compose({
+    kind: 'password-link',
+    subject: 'Choose a new password',
+    heading: 'Choose a new password',
+    body: [
+      `Hello ${firstName(to.name)}, here is a link to choose a new password for your account.`,
+      'Nothing changes until you use it.',
+    ],
+    action: { label: 'Choose a new password', path: passwordPage(token) },
+    closing: WORKS_FOR_A_WEEK,
   });
 
 export const librarianPromoted = (to: { name: string }) =>
@@ -160,10 +189,7 @@ export const passwordReset = (to: { name: string }, token: string) =>
     body: [
       `Hello ${firstName(to.name)}, someone asked to reset the password on your account.`,
     ],
-    action: {
-      label: 'Choose a new password',
-      path: `/set-password?token=${encodeURIComponent(token)}`,
-    },
+    action: { label: 'Choose a new password', path: passwordPage(token) },
     closing:
       'The link works once and expires in an hour. If this was not you, ignore this email and your password stays the same.',
   });
@@ -174,10 +200,68 @@ export const confirmEmail = (to: { name: string }, path: string) =>
     subject: 'Confirm your email',
     heading: `Welcome, ${firstName(to.name)}`,
     body: [
-      'Confirm this address so we can tell you when a librarian answers and when a book is due back.',
+      'There is one step left. Confirm that this address is yours, and you can start borrowing.',
     ],
     action: { label: 'Confirm my email', path },
-    closing: 'If you did not join Bound and Found, ignore this email.',
+    closing:
+      'The link works for 3 days. If you did not join Bound and Found, ignore this email.',
+  });
+
+/** Someone filled in the sign-up form with an address that has an account. */
+export const alreadyJoined = (to: { name: string }) =>
+  compose({
+    kind: 'already-joined',
+    subject: 'You already have an account',
+    heading: 'You already have an account',
+    body: [
+      `Hello ${firstName(to.name)}, someone tried to join Bound and Found with this address. It already has an account, so sign in instead.`,
+      'If you do not know your password, use "Forgot your password?" on the sign-in page to choose a new one.',
+    ],
+    action: { label: 'Sign in', path: '/sign-in' },
+    closing: 'If this was not you, ignore this email. Nothing has changed.',
+  });
+
+/** The same, for an account that nobody ever confirmed. */
+export const finishJoining = (to: { name: string }, token: string) =>
+  compose({
+    kind: 'finish-joining',
+    subject: 'Finish joining Bound and Found',
+    heading: 'Finish joining Bound and Found',
+    body: [
+      'This address was used to join before, but it was never confirmed. To make sure the account is yours, choose a password for it now. That confirms your address as well.',
+    ],
+    action: { label: 'Choose a password', path: passwordPage(token) },
+    closing:
+      'The link works once and expires in 7 days. If you did not try to join, ignore this email.',
+  });
+
+/* ---------------------------------------------------------------- */
+/* Books                                                             */
+/* ---------------------------------------------------------------- */
+
+/** To admins, when a librarian adds a book. */
+export const newBook = (input: {
+  book: BookFacts & { id: number; borrowDays: number };
+  librarian: Person;
+}) =>
+  compose({
+    kind: 'new-book',
+    subject: `${input.librarian.name} added ${input.book.title}`,
+    heading: 'A new book is on the shelf',
+    body: [`${input.librarian.name} has added ${bookLine(input.book)}.`],
+    facts: [
+      ['Title', input.book.title],
+      ...(input.book.author
+        ? ([['Author', input.book.author]] satisfies [string, string][])
+        : []),
+      ['Owner', input.book.ownerName],
+      ...contact(input.book),
+      ['City', input.book.cityName],
+      ['Borrowing time', days(input.book.borrowDays)],
+      ['Added by', `${input.librarian.name}, ${input.librarian.email}`],
+    ],
+    action: { label: 'See the book', path: `/manage/books/${input.book.id}` },
+    alert: true,
   });
 
 /* ---------------------------------------------------------------- */
@@ -199,6 +283,15 @@ interface Person {
 
 const bookLine = (book: Pick<BookFacts, 'title' | 'author'>) =>
   book.author ? `${book.title} by ${book.author}` : book.title;
+
+/** How to reach the owner, if we were told. */
+const contact = (book: BookFacts): [string, string][] =>
+  book.ownerContact ? [['Contact', book.ownerContact]] : [];
+
+const contactOnly = (book: BookFacts) =>
+  book.ownerContact ? contact(book) : undefined;
+
+const YOUR_BOOKS = { label: 'See your books', path: '/requests' };
 
 export const newRequest = (input: {
   book: BookFacts;
@@ -247,15 +340,13 @@ export const requestAccepted = (input: {
     facts: [
       ['Return by', longDate(input.dueAt)],
       ['Owner', input.book.ownerName],
-      ...(input.book.ownerContact
-        ? ([['Contact', input.book.ownerContact]] as [string, string][])
-        : []),
+      ...contact(input.book),
       ['City', input.book.cityName],
     ],
     quote: input.librarianNote
       ? { from: input.librarianName, text: input.librarianNote }
       : undefined,
-    action: { label: 'See your books', path: '/profile' },
+    action: YOUR_BOOKS,
     closing: 'We will email you again a few days before it is due.',
   });
 
@@ -275,9 +366,7 @@ export const loanConfirmed = (input: {
       ['Return by', longDate(input.dueAt)],
       ['Reader', `${input.reader.name}, ${input.reader.email}`],
       ['Owner', input.book.ownerName],
-      ...(input.book.ownerContact
-        ? ([['Contact', input.book.ownerContact]] as [string, string][])
-        : []),
+      ...contact(input.book),
     ],
     action: { label: 'See books on loan', path: '/manage/loans' },
     alert: true,
@@ -303,7 +392,7 @@ export const requestDeclined = (input: {
   });
 
 export const requestPassedOver = (input: {
-  book: BookFacts;
+  book: BookFacts & { id: number };
   reader: Person;
 }) =>
   compose({
@@ -312,44 +401,156 @@ export const requestPassedOver = (input: {
     heading: `Sorry, ${firstName(input.reader.name)}`,
     body: [
       `${bookLine(input.book)} was requested by another reader before you asked for it, so it has been lent to them.`,
-      'You can ask again once it is back on the shelf.',
+      'You can ask again once it is back on the shelf. Open its page if you would like us to tell you when that is.',
     ],
-    action: { label: 'Find another book', path: '/books' },
+    action: { label: 'Open its page', path: `/books/${input.book.id}` },
+  });
+
+/** To everyone who pressed "Tell me when it's back". */
+export const bookBack = (input: {
+  book: BookFacts & { id: number };
+  reader: Person;
+}) =>
+  compose({
+    kind: 'book-back',
+    subject: `${input.book.title} is back on the shelf`,
+    heading: `${input.book.title} is back`,
+    body: [
+      `Hello ${firstName(input.reader.name)}, you asked us to tell you when ${bookLine(input.book)} came back. It is on the shelf again, and it goes to whoever asks for it first.`,
+    ],
+    action: { label: 'Ask for this book', path: `/books/${input.book.id}` },
+  });
+
+/* ---------------------------------------------------------------- */
+/* More time with a book                                             */
+/* ---------------------------------------------------------------- */
+
+const isPast = (date: Date) => date.getTime() < Date.now();
+
+export const moreTimeAsked = (input: {
+  book: BookFacts;
+  reader: Person;
+  dueAt: Date;
+  until: Date;
+  readerNote: string | null;
+}) =>
+  compose({
+    kind: 'more-time-asked',
+    subject: `${input.reader.name} would like more time with ${input.book.title}`,
+    heading: `${input.reader.name} would like more time with a book`,
+    body: [
+      `${isPast(input.dueAt) ? 'It was due back on' : 'It is due back on'} ${longDate(input.dueAt)}. That date stays until a librarian gives them another.`,
+    ],
+    facts: [
+      ['Book', bookLine(input.book)],
+      ['Keep it until', longDate(input.until)],
+      ['Owner', input.book.ownerName],
+      ['City', input.book.cityName],
+      ['Reader', `${input.reader.name}, ${input.reader.email}`],
+    ],
+    quote: input.readerNote
+      ? { from: input.reader.name, text: input.readerNote }
+      : undefined,
+    action: { label: 'Answer this request', path: '/manage/requests' },
+    alert: true,
+  });
+
+export const moreTimeGiven = (input: {
+  book: BookFacts;
+  reader: Person;
+  dueAt: Date;
+  librarianNote: string | null;
+  librarianName: string;
+}) =>
+  compose({
+    kind: 'more-time-given',
+    subject: `You can keep ${input.book.title} until ${longDate(input.dueAt)}`,
+    heading: `Good news, ${firstName(input.reader.name)}`,
+    body: [
+      `${input.librarianName} has given you more time with ${bookLine(input.book)}.`,
+    ],
+    facts: [
+      ['Return by', longDate(input.dueAt)],
+      ['Owner', input.book.ownerName],
+      ...contact(input.book),
+    ],
+    quote: input.librarianNote
+      ? { from: input.librarianName, text: input.librarianNote }
+      : undefined,
+    action: YOUR_BOOKS,
+    closing: 'We will email you again a few days before it is due.',
+  });
+
+export const moreTimeDeclined = (input: {
+  book: BookFacts;
+  reader: Person;
+  dueAt: Date;
+  librarianNote: string | null;
+  librarianName: string;
+}) =>
+  compose({
+    kind: 'more-time-declined',
+    subject: `About more time with ${input.book.title}`,
+    heading: `We could not give you more time with ${input.book.title}`,
+    body: [
+      `Sorry, ${firstName(input.reader.name)}. ${
+        isPast(input.dueAt)
+          ? `It was due on ${longDate(input.dueAt)}, so please return it to ${input.book.ownerName} now.`
+          : `Please return it to ${input.book.ownerName} by ${longDate(input.dueAt)}, as before.`
+      }`,
+    ],
+    facts: contactOnly(input.book),
+    quote: input.librarianNote
+      ? { from: input.librarianName, text: input.librarianNote }
+      : undefined,
+    action: YOUR_BOOKS,
   });
 
 /* ---------------------------------------------------------------- */
 /* Follow-ups                                                        */
 /* ---------------------------------------------------------------- */
 
-export const dueSoonReader = (input: {
+interface LoanFacts {
   book: BookFacts;
   reader: Person;
   dueAt: Date;
-}) =>
+  /** The day they have asked to keep it until, if nobody has answered yet. */
+  askedUntil: Date | null;
+}
+
+const ifTheyNeedLonger = ({ askedUntil }: LoanFacts) =>
+  askedUntil
+    ? `You have asked to keep it until ${longDate(askedUntil)}. No librarian has answered that yet, so the date is still the same.`
+    : 'If you need it for longer, you can ask for more time under "My requests".';
+
+const ifTheyAskedForMore = ({ askedUntil }: LoanFacts) =>
+  askedUntil
+    ? [
+        `They have asked to keep it until ${longDate(askedUntil)}, and are waiting for an answer.`,
+      ]
+    : [];
+
+export const dueSoonReader = (input: LoanFacts) =>
   compose({
     kind: 'due-soon-reader',
     subject: `${input.book.title} is due back on ${longDate(input.dueAt)}`,
     heading: `${input.book.title} is due back soon`,
     body: [
       `Hello ${firstName(input.reader.name)}, please arrange with ${input.book.ownerName} to return it by ${longDate(input.dueAt)}.`,
+      ifTheyNeedLonger(input),
     ],
-    facts: input.book.ownerContact
-      ? [['Contact', input.book.ownerContact]]
-      : undefined,
-    action: { label: 'See your books', path: '/profile' },
+    facts: contactOnly(input.book),
+    action: YOUR_BOOKS,
   });
 
-export const dueSoonLibrarian = (input: {
-  book: BookFacts;
-  reader: Person;
-  dueAt: Date;
-}) =>
+export const dueSoonLibrarian = (input: LoanFacts) =>
   compose({
     kind: 'due-soon-librarian',
     subject: `${input.book.title} is due back on ${longDate(input.dueAt)}`,
     heading: `${input.book.title} is due back soon`,
     body: [
       `${input.reader.name} has it until ${longDate(input.dueAt)}. We have reminded them too.`,
+      ...ifTheyAskedForMore(input),
     ],
     facts: [
       ['Reader', `${input.reader.name}, ${input.reader.email}`],
@@ -359,37 +560,27 @@ export const dueSoonLibrarian = (input: {
     alert: true,
   });
 
-export const overdueReader = (input: {
-  book: BookFacts;
-  reader: Person;
-  dueAt: Date;
-  daysLate: number;
-}) =>
+export const overdueReader = (input: LoanFacts & { daysLate: number }) =>
   compose({
     kind: 'overdue-reader',
     subject: `Overdue: please return ${input.book.title}`,
     heading: `${input.book.title} is overdue`,
     body: [
-      `Hello ${firstName(input.reader.name)}, this was due on ${longDate(input.dueAt)}, ${days(input.daysLate)} ago. Please return it to ${input.book.ownerName}, or reply to a librarian if you need more time.`,
+      `Hello ${firstName(input.reader.name)}, this was due on ${longDate(input.dueAt)}, ${days(input.daysLate)} ago. Please return it to ${input.book.ownerName}.`,
+      ifTheyNeedLonger(input),
     ],
-    facts: input.book.ownerContact
-      ? [['Contact', input.book.ownerContact]]
-      : undefined,
-    action: { label: 'See your books', path: '/profile' },
+    facts: contactOnly(input.book),
+    action: YOUR_BOOKS,
   });
 
-export const overdueLibrarian = (input: {
-  book: BookFacts;
-  reader: Person;
-  dueAt: Date;
-  daysLate: number;
-}) =>
+export const overdueLibrarian = (input: LoanFacts & { daysLate: number }) =>
   compose({
     kind: 'overdue-librarian',
     subject: `Overdue: ${input.book.title}, with ${input.reader.name}`,
     heading: `${input.book.title} has not come back`,
     body: [
       `It was due on ${longDate(input.dueAt)}, ${days(input.daysLate)} ago. We have emailed ${input.reader.name}. If it is already back, mark it returned.`,
+      ...ifTheyAskedForMore(input),
     ],
     facts: [
       ['Reader', `${input.reader.name}, ${input.reader.email}`],
@@ -402,13 +593,22 @@ export const overdueLibrarian = (input: {
 interface WaitingRequest {
   title: string;
   readerName: string;
+  /** They have the book already, and would like to keep it longer. */
+  forMoreTime: boolean;
   waitingDays: number;
 }
 
-const waitingLine = ({ title, readerName, waitingDays }: WaitingRequest) =>
-  waitingDays < 1
-    ? `${title}, for ${readerName}, asked today`
-    : `${title}, for ${readerName}, waiting ${days(waitingDays)}`;
+const waitingLine = ({
+  title,
+  readerName,
+  forMoreTime,
+  waitingDays,
+}: WaitingRequest) =>
+  [
+    forMoreTime ? `More time with ${title}` : title,
+    `for ${readerName}`,
+    waitingDays < 1 ? 'asked today' : `waiting ${days(waitingDays)}`,
+  ].join(', ');
 
 const LISTED = 20;
 

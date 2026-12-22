@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import type { Member, Role } from '@contract';
-import { monthDate } from '@/lib/dates';
+import type { Member, ReturnRecord, Role } from '@contract';
+import { days, monthDate } from '@/lib/dates';
+import { Portrait } from './portrait';
 
-const ROLES: Record<Role, string> = {
+export const ROLES: Record<Role, string> = {
   admin: 'Admin',
   librarian: 'Librarian',
   reader: 'Reader',
@@ -16,7 +17,7 @@ interface Props {
 
 /** Someone's membership card. It holds exactly what librarians may see. */
 export function MemberCard({ member, heading: Name }: Props) {
-  const { name, photoUrl, tag, bio, phone, email } = member;
+  const { name, tag, bio, phone, email, returns } = member;
   return (
     <article className="membership">
       <p className="membership-top">
@@ -25,13 +26,7 @@ export function MemberCard({ member, heading: Name }: Props) {
       </p>
       <div className="grid grid-cols-[84px_1fr] items-start gap-x-5 gap-y-4 p-5 sm:grid-cols-[120px_1fr] sm:gap-x-7">
         <div className="sm:row-span-2">
-          {photoUrl ? (
-            <img src={photoUrl} alt="" className="portrait" />
-          ) : (
-            <span className="portrait" aria-hidden="true">
-              {[...name][0]}
-            </span>
-          )}
+          <Portrait person={member} className="portrait" />
         </div>
         <div>
           <Name className="text-[28px] leading-tight wrap-anywhere">
@@ -61,11 +56,57 @@ export function MemberCard({ member, heading: Name }: Props) {
             <Fact name="Email">
               <a href={`mailto:${email}`}>{email}</a>
             </Fact>
+            <Fact name="Returns">
+              {returns.returned + returns.overdue > 0 && (
+                <Returns {...returns} />
+              )}
+            </Fact>
           </dl>
         </div>
       </div>
     </article>
   );
+}
+
+/** How they have done with the books they borrowed, and which came back late. */
+function Returns({ returned, late, overdue, lateReturns }: ReturnRecord) {
+  const older = late - lateReturns.length;
+  return (
+    <>
+      {overdue > 0 && (
+        <p>
+          <span className="label-late">
+            {overdue === 1
+              ? '1 book overdue now'
+              : `${overdue} books overdue now`}
+          </span>
+        </p>
+      )}
+      {returned > 0 && <p>{inWords(returned, late)}</p>}
+      {late > 0 && (
+        <ul className="mb-1 text-[16px] leading-snug text-slate">
+          {lateReturns.map(({ requestId, title, daysLate, returnedAt }) => (
+            <li key={requestId} className="mt-1">
+              <bdi>{title}</bdi>, {days(daysLate)} late in{' '}
+              {monthDate(returnedAt)}
+            </li>
+          ))}
+          {older > 0 && <li className="mt-1">and {older} before that</li>}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function inWords(returned: number, late: number) {
+  if (returned === 1) return `1 book returned, ${late ? 'late' : 'on time'}`;
+  const how =
+    late === 0
+      ? 'all on time'
+      : late === returned
+        ? 'all late'
+        : `${late} late`;
+  return `${returned} books returned, ${how}`;
 }
 
 /** One ruled line of the card, left out when there is nothing to put on it. */

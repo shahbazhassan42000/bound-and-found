@@ -151,6 +151,7 @@ describe('email alerts and reminders', () => {
       newRequests: true,
       dailyUnanswered: true,
       loans: true,
+      newBooks: true,
       reminderEnabled: true,
       reminderFrequency: 'weekday',
       reminderWeekday: 1,
@@ -184,5 +185,39 @@ describe('email alerts and reminders', () => {
     await email(reader.email, 'Silent Book is yours until');
     await email(reader.email, 'Overdue: please return Silent Book');
     expect(await emails(nadia.email)).toEqual(before);
+  });
+
+  it('chase a request for more time, and then keep to the new date', async () => {
+    await settings({ dailyUnanswered: true });
+    const { reader, request } = await ask('Slow Read', 'Unhurried Reader');
+    const dueOn = addDays(monday, 20);
+    const laterOn = addDays(dueOn, 14);
+    await lend(request, dueOn);
+    await reader.post(`/api/requests/${request.id}/more-time`, {
+      dueOn: laterOn,
+    });
+
+    // Until somebody answers, the first date still counts.
+    await runJobAt([addDays(dueOn, -3), 10]);
+    const [first] = await sent(reader.email, 'Slow Read is due back on');
+    expect(first!.text).toContain('You have asked to keep it until');
+    const [copy] = await sent(nadia.email, 'Slow Read is due back on');
+    expect(copy!.text).toContain('They have asked to keep it until');
+    const digest = await email(nadia.email, 'waiting more than a day');
+    expect(digest.text).toMatch(
+      /More time with Slow Read, for Unhurried Reader, waiting \d+ days/,
+    );
+
+    await nadia.post(`/api/manage/requests/${request.id}/more-time/accept`, {
+      dueOn: laterOn,
+    });
+    await runJobAt([addDays(dueOn, 1), 10], [addDays(laterOn, -3), 10]);
+    expect(await sent(reader.email, 'Overdue')).toHaveLength(0);
+    const again = await sent(reader.email, 'Slow Read is due back on');
+    expect(again).toHaveLength(2);
+    expect(again[1]!.text).toContain('you can ask for more time');
+    expect(
+      (await sent(nadia.email, 'waiting more than a day')).at(-1)!.text,
+    ).not.toContain('Slow Read');
   });
 });

@@ -7,18 +7,23 @@ import {
   Post,
 } from '@nestjs/common';
 import { idParam } from '../books/books.schema.js';
+import { CurrentUser, type SessionUser } from '../common/access.js';
+import { MoreTimeService } from './more-time.service.js';
 import {
-  CurrentUser,
-  ReadersOnly,
-  type SessionUser,
-} from '../common/access.js';
-import { type RequestForm, requestForm } from './requests.schema.js';
+  type DueDateForm,
+  dueDateForm,
+  type RequestForm,
+  requestForm,
+} from './requests.schema.js';
 import { RequestsService } from './requests.service.js';
 
-@ReadersOnly()
+/** Borrowing. Librarians and admins can do it as well. */
 @Controller('api')
 export class RequestsController {
-  constructor(private readonly requests: RequestsService) {}
+  constructor(
+    private readonly requests: RequestsService,
+    private readonly moreTime: MoreTimeService,
+  ) {}
 
   @Get('requests')
   mine(@CurrentUser() reader: SessionUser) {
@@ -41,5 +46,23 @@ export class RequestsController {
     @Param('id', { schema: idParam }) id: number,
   ) {
     return this.requests.cancel(reader.id, id);
+  }
+
+  @Post('requests/:id/more-time')
+  askForMoreTime(
+    @CurrentUser() reader: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: dueDateForm }) form: DueDateForm,
+  ) {
+    return this.moreTime.ask(reader, id, form);
+  }
+
+  @Post('requests/:id/more-time/cancel')
+  @HttpCode(200)
+  cancelMoreTime(
+    @CurrentUser() reader: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+  ) {
+    return this.moreTime.cancel(reader.id, id);
   }
 }

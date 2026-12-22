@@ -3,36 +3,64 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { librariansWanting } from '../alerts/who-wants.js';
 import type { SessionUser } from '../common/access.js';
 import { isOverdue } from '../common/dates.js';
-import type { CatalogueBook, ManagedBook, Page } from '../contract.js';
+import { contains } from '../common/search.js';
+import type {
+  BookPage,
+  CatalogueBook,
+  ManagedBook,
+  Page,
+} from '../contract.js';
 import { downloadCover } from '../covers/remote-cover.js';
 import type { Database } from '../database/client.js';
 import { InjectDatabase } from '../database/database.module.js';
-import { book, borrowRequest, location, user } from '../database/schema.js';
+import {
+  book,
+  bookWatch,
+  borrowRequest,
+  location,
+  user,
+} from '../database/schema.js';
 import { LocationsService } from '../locations/locations.service.js';
 import { Mailer } from '../mail/mailer.js';
-import { requestDeclined } from '../mail/templates.js';
+import { bookBack, newBook, requestDeclined } from '../mail/templates.js';
 import { PictureStorage, pictureUrl } from '../pictures/picture-storage.js';
-import { closePending, lockBook } from '../requests/book-queue.js';
+import {
+  claimWatchers,
+  closePending,
+  lockBook,
+  notOnTheirShelves,
+} from '../requests/book-queue.js';
 import type { BookForm, CatalogueQuery, ManageQuery } from './books.schema.js';
 
-export const PAGE_SIZE = 24;
+const PAGE_SIZE = 24;
+const OUTINGS_LISTED = 5;
 
 const mine = alias(borrowRequest, 'mine');
 const loan = alias(borrowRequest, 'loan');
+const adder = alias(user, 'adder');
 
 const shelfOrder = [
   sql`case ${book.status} when 'available' then 0 when 'requested' then 1 else 2 end`,
   asc(sql`lower(${book.title})`),
   asc(book.id),
 ];
-
-/** % and _ are wildcards in LIKE. Someone searching for them means them. */
-const contains = (term: string) =>
-  `%${term.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
 
 const matches = (q: string | undefined) =>
   q
@@ -50,7 +78,7 @@ export class BooksService {
 
   /* ------------------------------ readers ------------------------------ */
 
-  /** Books in the reader's own city. Nothing from anywhere else. */
+  /** What is on the shelves in the reader's own city. */
   async catalogue(
     reader: SessionUser,
     { q, status, page }: CatalogueQuery,
@@ -64,6 +92,7 @@ export class BooksService {
     }
     const where = and(
       isNull(book.removedAt),
+      isNull(book.hiddenAt),
       eq(book.locationId, reader.locationId),
       status && eq(book.status, status),
       matches(q),
@@ -79,15 +108,48 @@ export class BooksService {
     return { items: rows.map(toCatalogueBook), total };
   }
 
-  /** One book, if it is in the reader's city or they already have it. */
-  async forReader(reader: SessionUser, id: number): Promise<CatalogueBook> {
+  /**
+   * One book, if it is on the shelves in the reader's city. If they have it or
+   * have asked for it, they can see it wherever it is.
+   */
+  async forReader(reader: SessionUser, id: number): Promise<BookPage> {
+    const isOnTheirShelves =
+      reader.locationId !== null
+        ? and(isNull(book.hiddenAt), eq(book.locationId, reader.locationId))
+        : undefined;
     const [row] = await this.catalogueRows(reader.id).where(
-      and(eq(book.id, id), isNull(book.removedAt)),
+      and(
+        eq(book.id, id),
+        isNull(book.removedAt),
+        or(isOnTheirShelves, isNotNull(mine.id)),
+      ),
     );
-    if (!row || (row.city.id !== reader.locationId && row.requestId === null)) {
-      throw new NotFoundException('That book is not on the shelves in your city');
-    }
-    return toCatalogueBook(row);
+    if (!row) throw notOnTheirShelves();
+
+    const wasLent = and(
+      eq(borrowRequest.bookId, id),
+      inArray(borrowRequest.status, ['lent', 'returned']),
+    );
+    const [outings, timesLent] = await Promise.all([
+      this.db
+        .select({
+          lentAt: borrowRequest.respondedAt,
+          returnedAt: borrowRequest.returnedAt,
+        })
+        .from(borrowRequest)
+        .where(wasLent)
+        .orderBy(desc(borrowRequest.respondedAt), desc(borrowRequest.id))
+        .limit(OUTINGS_LISTED),
+      this.db.$count(borrowRequest, wasLent),
+    ]);
+    return {
+      ...toCatalogueBook(row),
+      timesLent,
+      outings: outings.map(({ lentAt, returnedAt }) => ({
+        lentAt: lentAt!.toISOString(),
+        returnedAt: returnedAt?.toISOString() ?? null,
+      })),
+    };
   }
 
   private catalogueRows(readerId: string) {
@@ -103,6 +165,12 @@ export class BooksService {
         city: { id: location.id, name: location.name },
         requestId: mine.id,
         requestStatus: mine.status,
+        watching: sql<boolean>`exists (
+          select 1 from ${bookWatch} watch
+          where watch.book_id = ${book.id}
+            and watch.reader_id = ${readerId}
+            and watch.told_at is null
+        )`,
       })
       .from(book)
       .innerJoin(location, eq(location.id, book.locationId))
@@ -127,7 +195,11 @@ export class BooksService {
   }: ManageQuery): Promise<Page<ManagedBook>> {
     const where = and(
       isNull(book.removedAt),
-      status && eq(book.status, status),
+      status === 'hidden'
+        ? isNotNull(book.hiddenAt)
+        : status && eq(book.status, status),
+      // A hidden book that nobody has is still not there to be borrowed.
+      status === 'available' ? isNull(book.hiddenAt) : undefined,
       city ? eq(book.locationId, city) : undefined,
       matches(q),
     );
@@ -161,6 +233,9 @@ export class BooksService {
         ownerName: book.ownerName,
         ownerContact: book.ownerContact,
         status: book.status,
+        hiddenAt: book.hiddenAt,
+        addedAt: book.createdAt,
+        addedByName: adder.name,
         city: { id: location.id, name: location.name },
         waiting: sql<number>`(
           select count(*)::int from ${borrowRequest} waiting
@@ -168,10 +243,11 @@ export class BooksService {
         )`,
         loanId: loan.id,
         loanDueAt: loan.dueAt,
-        loanReader: user.name,
+        loanReader: { id: user.id, name: user.name },
       })
       .from(book)
       .innerJoin(location, eq(location.id, book.locationId))
+      .leftJoin(adder, eq(adder.id, book.addedBy))
       .leftJoin(loan, and(eq(loan.bookId, book.id), eq(loan.status, 'lent')))
       .leftJoin(user, eq(user.id, loan.readerId))
       .$dynamic();
@@ -183,17 +259,32 @@ export class BooksService {
     upload?: Buffer,
   ): Promise<ManagedBook> {
     const coverKey = await this.storeCover(form, upload);
+    let id: number;
     try {
       const city = await this.locations.findOrCreate(form.city);
-      const [added] = await this.db
+      const [row] = await this.db
         .insert(book)
         .values({ ...fields(form, city.id), coverKey, addedBy: librarian.id })
         .returning({ id: book.id });
-      return await this.managedBook(added!.id);
+      id = row!.id;
     } catch (error) {
       if (coverKey) await this.pictures.remove(coverKey);
       throw error;
     }
+
+    const added = await this.managedBook(id);
+    const email = newBook({
+      book: { ...added, cityName: added.city.name },
+      librarian,
+    });
+    this.mailer.sendLater(
+      librariansWanting(
+        this.db,
+        'newBooks',
+        and(eq(user.role, 'admin'), ne(user.id, librarian.id)),
+      ).then((admins) => admins.map((to) => ({ to, email }))),
+    );
+    return added;
   }
 
   async edit(
@@ -226,8 +317,34 @@ export class BooksService {
   }
 
   /**
-   * Takes a book off the shelf. Its row stays, so readers can still see what
-   * they borrowed, and anyone waiting for it is told.
+   * Hides a book from readers, or shows it to them again. Whoever has it keeps
+   * it, and requests it already has can still be answered.
+   */
+  async setHidden(id: number, hidden: boolean): Promise<ManagedBook> {
+    const { shown, watchers } = await this.db.transaction(async (tx) => {
+      const locked = await lockBook(tx, id);
+      await tx
+        .update(book)
+        .set({ hiddenAt: hidden ? new Date() : null })
+        .where(eq(book.id, id));
+      // It may have come back while it was hidden, when nobody could be told.
+      const isFree =
+        !hidden && locked.hiddenAt !== null && locked.status === 'available';
+      const watchers = isFree ? await claimWatchers(tx, locked) : [];
+      return { shown: locked, watchers };
+    });
+    this.mailer.sendLater(
+      watchers.map((reader) => ({
+        to: reader.email,
+        email: bookBack({ book: shown, reader }),
+      })),
+    );
+    return this.managedBook(id);
+  }
+
+  /**
+   * Takes a book out of the library. Its row stays, so readers can still see
+   * what they borrowed, and anyone waiting for it is told.
    */
   async remove(librarian: SessionUser, id: number): Promise<void> {
     const reason = 'This book is no longer in the library.';
@@ -285,9 +402,7 @@ function fields(form: BookForm, locationId: number) {
   };
 }
 
-type CatalogueRow = Awaited<
-  ReturnType<BooksService['catalogueRows']>
->[number];
+type CatalogueRow = Awaited<ReturnType<BooksService['catalogueRows']>>[number];
 type ManagedRow = Awaited<ReturnType<BooksService['managedRows']>>[number];
 
 function toCatalogueBook({
@@ -309,6 +424,8 @@ function toCatalogueBook({
 
 function toManagedBook({
   coverKey,
+  hiddenAt,
+  addedAt,
   loanId,
   loanDueAt,
   loanReader,
@@ -317,11 +434,13 @@ function toManagedBook({
   return {
     ...rest,
     coverUrl: pictureUrl(coverKey),
+    hidden: hiddenAt !== null,
+    addedAt: addedAt.toISOString(),
     loan:
-      loanId !== null && loanDueAt && loanReader !== null
+      loanId !== null && loanDueAt && loanReader
         ? {
             requestId: loanId,
-            readerName: loanReader,
+            reader: loanReader,
             dueAt: loanDueAt.toISOString(),
             overdue: isOverdue(loanDueAt, 'lent'),
           }

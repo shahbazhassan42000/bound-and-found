@@ -8,7 +8,8 @@ export default defineConfig({
     // For the pure helpers the tests borrow from src. The app under test is a
     // separate process with settings of its own.
     env: unit.test?.env,
-    testTimeout: 90_000,
-    hookTimeout: 60_000,
+    // The database is on another continent, and the way there can be slow.
+    testTimeout: 240_000,
+    hookTimeout: 120_000,
   },
 });

@@ -4,7 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
 import type { CityWithBooks, Me } from '@contract';
 import { API } from './api-address';
-import { homeFor } from './paths';
+import { homeFor, withQuery } from './paths';
 
 /** Asks the API as the person looking at the page, by passing on their cookie. */
 async function ask(path: string): Promise<Response> {
@@ -36,14 +36,9 @@ export const getMe = cache(async (): Promise<Me | null> => {
   throw new Error(`The API answered ${response.status} to /api/me`);
 });
 
-async function requireSignedIn(): Promise<Me> {
-  return (await getMe()) ?? redirect('/sign-in');
-}
-
-export async function requireReader(): Promise<Me> {
-  const me = await requireSignedIn();
-  if (me.role !== 'reader') redirect(homeFor(me.role));
-  return me;
+/** Anyone with an account. A page can say where they come back to. */
+export async function requireSignedIn(next?: string): Promise<Me> {
+  return (await getMe()) ?? redirect(withQuery('/sign-in', { next }));
 }
 
 export async function requireStaff(): Promise<Me> {

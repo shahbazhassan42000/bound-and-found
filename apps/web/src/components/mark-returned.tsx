@@ -1,0 +1,106 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import type { ManagedRequest } from '@contract';
+import { send } from '@/lib/client-api';
+import { clubDay, spokenDate } from '@/lib/dates';
+import { useAction } from '@/lib/use-action';
+import { Dialog } from './dialog';
+import { Field, FormProblem } from './form';
+
+/** Puts a book back on the shelf, once it really is back. */
+export function MarkReturned({ loan }: { loan: ManagedRequest }) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-outline"
+        onClick={() => setOpen(true)}
+      >
+        Mark as returned
+      </button>
+      <Dialog
+        open={open}
+        onClose={close}
+        title={
+          <>
+            Is <bdi>{loan.book.title}</bdi> back?
+          </>
+        }
+      >
+        <ReturnForm loan={loan} onClose={close} />
+      </Dialog>
+    </>
+  );
+}
+
+function ReturnForm({
+  loan,
+  onClose,
+}: {
+  loan: ManagedRequest;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const { busy, problem, submit } = useAction();
+  return (
+    <form
+      className="mt-3 flex flex-col gap-6"
+      onSubmit={submit(async (form) => {
+        await send(
+          'POST',
+          `/api/manage/requests/${loan.id}/return`,
+          Object.fromEntries(form),
+        );
+        onClose();
+        router.refresh();
+      })}
+    >
+      <p className="text-[17px]">
+        {loan.book.hidden ? (
+          'It is hidden, so readers cannot ask for it until you show it to them again.'
+        ) : (
+          <>
+            It goes back on the shelf, and{' '}
+            {loan.watchers === 0
+              ? 'other readers can ask for it.'
+              : loan.watchers === 1
+                ? 'we will email the reader who is waiting for it.'
+                : `we will email the ${loan.watchers} readers who are waiting for it.`}
+          </>
+        )}
+      </p>
+      {/* Late returns go on the reader's card, so the day has to be right. */}
+      {loan.overdue && loan.dueAt && loan.respondedAt && (
+        <Field
+          label="Which day did it come back?"
+          name="returnedOn"
+          type="date"
+          required
+          min={clubDay(0, new Date(loan.respondedAt))}
+          max={clubDay()}
+          defaultValue={clubDay()}
+          hint={
+            <>
+              It was due on {spokenDate(loan.dueAt)}. After that day, it is
+              shown as late on <bdi>{loan.reader.name}</bdi>’s card.
+            </>
+          }
+          problem={problem}
+        />
+      )}
+      <FormProblem problem={problem} />
+      <div className="split">
+        <button type="submit" className="btn btn-solid" disabled={busy}>
+          Yes, it is back
+        </button>
+        <button type="button" className="btn btn-outline" onClick={onClose}>
+          Not yet
+        </button>
+      </div>
+    </form>
+  );
+}

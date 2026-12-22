@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { Librarian } from '@contract';
+import { AccountStanding } from '@/components/account-standing';
 import { ConfirmButton } from '@/components/confirm-button';
 import { read, requireAdmin } from '@/lib/server-api';
 import { InviteForm, SendAgain } from './invite-form';
@@ -31,15 +32,16 @@ export default async function LibrariansPage() {
                 {person.tag && <bdi className="tag">{person.tag}</bdi>}
               </h2>
               <p className="text-slate">{person.email}</p>
-              {person.status === 'invited' && (
-                <p className="text-burgundy">Has not set a password yet</p>
-              )}
+              <AccountStanding status={person.status} />
             </div>
             {person.role === 'admin' ? (
               <span className="text-slate">Admin</span>
             ) : (
               <div className="flex flex-wrap items-center gap-5">
-                {person.status === 'invited' && <SendAgain id={person.id} />}
+                {(person.status === 'invited' ||
+                  person.status === 'unconfirmed') && (
+                  <SendAgain id={person.id} />
+                )}
                 <ConfirmButton
                   label="Remove"
                   question={`Remove ${person.name} as a librarian?`}

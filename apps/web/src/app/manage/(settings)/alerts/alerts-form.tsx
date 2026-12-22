@@ -26,7 +26,12 @@ const WEEKDAYS = [
 /** A date left half typed, then put out of sight, must not stop a save. */
 const isDate = (day: number) => Number.isInteger(day) && day >= 1 && day <= 31;
 
-export function AlertsForm({ settings }: { settings: AlertSettings }) {
+interface Props {
+  settings: AlertSettings;
+  isAdmin: boolean;
+}
+
+export function AlertsForm({ settings, isAdmin }: Props) {
   const { busy, problem, submit } = useAction();
   const [draft, setDraft] = useState(settings);
   const [saved, setSaved] = useState(false);
@@ -66,7 +71,7 @@ export function AlertsForm({ settings }: { settings: AlertSettings }) {
         <fieldset className="flex flex-col gap-5">
           <legend className="label">Which ones?</legend>
           <Switch
-            label="A reader asks for a book"
+            label="A reader asks for a book, or for more time with one"
             hint="As soon as it happens."
             checked={draft.newRequests}
             onChange={(newRequests) => change({ newRequests })}
@@ -83,6 +88,14 @@ export function AlertsForm({ settings }: { settings: AlertSettings }) {
             checked={draft.loans}
             onChange={(loans) => change({ loans })}
           />
+          {isAdmin && (
+            <Switch
+              label="Another librarian adds a book"
+              hint="What it is, whose it is, and who added it. Only admins get this one."
+              checked={draft.newBooks}
+              onChange={(newBooks) => change({ newBooks })}
+            />
+          )}
           <Switch
             label="A reminder of everything still to answer"
             hint="On the days you choose, if there is anything to answer."

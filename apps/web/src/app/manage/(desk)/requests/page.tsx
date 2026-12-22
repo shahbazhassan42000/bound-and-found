@@ -2,9 +2,14 @@ import type { Metadata } from 'next';
 import type { ManagedRequest, Page } from '@contract';
 import { AnswerRequest } from '@/components/answer-dialog';
 import { Cover } from '@/components/cover';
+import { OverdueLabel } from '@/components/date-slip';
 import { Pager, pageOf } from '@/components/pager';
-import { Owner, ReaderContact } from '@/components/reader-contact';
-import { ago, days } from '@/lib/dates';
+import {
+  Owner,
+  ReaderContact,
+  WaitingForIt,
+} from '@/components/reader-contact';
+import { ago, days, spokenDate } from '@/lib/dates';
 import { single, withQuery } from '@/lib/paths';
 import { read } from '@/lib/server-api';
 
@@ -12,7 +17,10 @@ export const metadata: Metadata = { title: 'Requests to answer' };
 
 const PER_PAGE = 200;
 
-/** Every unanswered request, by book, with whoever asked first at the top. */
+/**
+ * Every unanswered request, by book, with whoever asked first at the top. Some
+ * are for more time with a book the reader already has.
+ */
 export default async function RequestsPage({
   searchParams,
 }: PageProps<'/manage/requests'>) {
@@ -75,7 +83,11 @@ function Queue({ queue }: { queue: ManagedRequest[] }) {
               key={request.id}
               className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 py-4"
             >
-              <Asked request={request} />
+              {request.status === 'lent' ? (
+                <AskedForLonger request={request} />
+              ) : (
+                <Asked request={request} />
+              )}
               <AnswerRequest request={request} />
             </li>
           ))}
@@ -102,14 +114,53 @@ function Asked({ request }: { request: ManagedRequest }) {
           this one.
         </p>
       )}
-      {request.readerNote && (
-        <p
-          dir="auto"
-          className="mt-2 font-hand text-[19px] leading-snug whitespace-pre-line"
-        >
-          “{request.readerNote}”
-        </p>
-      )}
+      <ReaderNote note={request.readerNote} />
     </div>
   );
 }
+
+function AskedForLonger({ request }: { request: ManagedRequest }) {
+  const { reader, dueAt, moreTime, firstDueAt, watchers } = request;
+  return (
+    <div className="min-w-[220px] flex-1 text-[17px]">
+      <p>
+        <ReaderContact reader={reader} />
+      </p>
+      {moreTime && (
+        <p>
+          Asked {ago(moreTime.askedAt)} to keep it until{' '}
+          {spokenDate(moreTime.until)}
+        </p>
+      )}
+      {dueAt && (
+        <p className="text-slate">
+          {request.overdue ? (
+            <>
+              <OverdueLabel /> It was due on {spokenDate(dueAt)}
+            </>
+          ) : (
+            `It is due back on ${spokenDate(dueAt)}`
+          )}
+        </p>
+      )}
+      {firstDueAt && (
+        <p className="text-slate">
+          They have had more time before. It was first due on{' '}
+          {spokenDate(firstDueAt)}.
+        </p>
+      )}
+      <WaitingForIt watchers={watchers} className="text-slate" />
+      <ReaderNote note={moreTime?.readerNote ?? null} />
+    </div>
+  );
+}
+
+const ReaderNote = ({ note }: { note: string | null }) =>
+  note && (
+    <p
+      dir="auto"
+      className="mt-2 font-hand text-[19px] leading-snug whitespace-pre-line"
+    >
+      “{note}”
+    </p>
+  );

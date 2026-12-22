@@ -17,21 +17,24 @@ import { runSql } from './database.js';
  *
  *   1. makes a Neon branch, and gets that branch's own credentials
  *   2. runs the migrations on it, then empties it, so no test sees a real person
- *   3. starts the API, the site if it has been built, and a mail server that
- *      keeps what it is given
+ *   3. starts the API, the site if it has been built, a mail server that keeps
+ *      what it is given, and a stand-in for Google
  *   4. deletes the branch when the tests are done
  *
- * Nothing here reads .env, so it cannot reach the real database or send a real
- * email.
+ * Each run has ports and a branch of its own, so several can go on at once.
+ * Nothing here reads .env, so it cannot reach the real database, send a real
+ * email or sign in to a real Google account.
  */
 
 const API = resolve(import.meta.dirname, '../..');
 const ROOT = resolve(API, '../..');
 const WEB = resolve(ROOT, 'apps/web');
-const API_PORT = 4100;
-const WEB_PORT = 3100;
+const API_PORT = 20_000 + (process.pid % 5_000) * 2;
+const WEB_PORT = API_PORT + 1;
 
 export const ADMIN_EMAIL = 'admin@club.example';
+/** Everyone's, unless a test says otherwise. */
+export const PASSWORD = 'correct horse battery';
 
 /** Lets Node run a .ts file from any directory. */
 export const TYPESCRIPT = [
@@ -69,7 +72,7 @@ const run = promisify(execFile);
 const neon = (...args: string[]) => run('neon', args, { cwd: ROOT });
 
 export default async function setup(project: TestProject) {
-  const branch = `e2e-${Date.now()}`;
+  const branch = `e2e-${Date.now()}-${randomBytes(2).toString('hex')}`;
   const workdir = await mkdtemp(join(tmpdir(), 'bound-and-found-e2e-'));
   const running: ChildProcess[] = [];
   const undo: (() => unknown)[] = [
@@ -120,6 +123,8 @@ export default async function setup(project: TestProject) {
       SMTP_PORT: String(mail.port),
       SMTP_SECURE: 'false',
       MAIL_FROM: 'Bound and Found <club@example.com>',
+      GOOGLE_CLIENT_ID: 'the-club.apps.googleusercontent.com',
+      GOOGLE_CLIENT_SECRET: 'not-a-secret',
     };
 
     // Everything runs outside the repository, where there is no .env to read.
@@ -146,7 +151,14 @@ export default async function setup(project: TestProject) {
       });
       running.push(child);
     };
-    start([join(API, 'dist/main.js')], workdir);
+    start(
+      [
+        '--import',
+        join(import.meta.dirname, 'google-stand-in.ts'),
+        join(API, 'dist/main.js'),
+      ],
+      workdir,
+    );
     await ready(`http://localhost:${API_PORT}/api/health`);
     if (throughWeb) {
       start(
@@ -164,6 +176,7 @@ export default async function setup(project: TestProject) {
       );
       await ready(`${site}/api/health`);
     }
+    await welcomeAdmin(site, mail.url);
 
     project.provide('site', site);
     project.provide('hasPages', throughWeb);
@@ -178,14 +191,42 @@ export default async function setup(project: TestProject) {
   return teardown;
 }
 
-async function ready(url: string) {
-  const deadline = Date.now() + 40_000;
+/** Asks again and again, until there is an answer. */
+async function wait<T>(
+  what: string,
+  ask: () => Promise<T | undefined>,
+): Promise<T> {
+  const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) {
-    const response = await fetch(url).catch(() => null);
-    if (response?.ok) return;
+    const answer = await ask().catch(() => undefined);
+    if (answer) return answer;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  throw new Error(`${url} did not start`);
+  throw new Error(`Waited too long for ${what}`);
+}
+
+const ready = (url: string) =>
+  wait(url, async () => (await fetch(url)).ok || undefined);
+
+/**
+ * The admin sets a password through an emailed link, as on their first day. The
+ * test files share one admin, so it is done before any of them start.
+ */
+async function welcomeAdmin(site: string, mailbox: string) {
+  const post = async (path: string, data: object) => {
+    const response = await fetch(`${site}/api/auth/${path}`, {
+      method: 'POST',
+      headers: { origin: site, 'content-type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error(`${path}: ${await response.text()}`);
+  };
+  await post('request-password-reset', { email: ADMIN_EMAIL });
+  const token = await wait('the email to the admin', async () => {
+    const [letter] = (await (await fetch(mailbox)).json()) as CaughtEmail[];
+    return /set-password\?token=(\S+)/.exec(letter?.text ?? '')?.[1];
+  });
+  await post('reset-password', { newPassword: PASSWORD, token });
 }
 
 /** A mail server that delivers nothing, and a page listing what it was given. */

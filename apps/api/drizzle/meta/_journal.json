@@ -15,6 +15,20 @@
       "when": 1797852616431,
       "tag": "0001_profiles_and_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797855320924,
+      "tag": "0002_more_time_and_watches",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797870388361,
+      "tag": "0003_users_history_and_hidden_books",
+      "breakpoints": true
     }
   ]
 }

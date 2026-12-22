@@ -19,14 +19,21 @@ export const requestForm = z.object({
 });
 export type RequestForm = z.infer<typeof requestForm>;
 
-export const acceptForm = z.object({
+/** The day to bring a book back by: to lend it, or for more time with it. */
+export const dueDateForm = z.object({
   dueOn: z.iso.date('Choose a return date'),
   note,
 });
-export type AcceptForm = z.infer<typeof acceptForm>;
+export type DueDateForm = z.infer<typeof dueDateForm>;
 
 export const declineForm = z.object({ note });
 export type DeclineForm = z.infer<typeof declineForm>;
+
+/** Left out, or with no form at all, the book came back just now. */
+export const returnForm = z
+  .object({ returnedOn: z.iso.date('Choose the day it came back').optional() })
+  .default({});
+export type ReturnForm = z.infer<typeof returnForm>;
 
 export const manageQuery = z.object({
   view: z.enum(['pending', 'loans', 'history']).default('pending'),

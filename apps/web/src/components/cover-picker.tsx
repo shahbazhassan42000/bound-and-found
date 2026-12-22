@@ -4,7 +4,9 @@ import { type ReactNode, useEffect, useState } from 'react';
 import type { CoverSuggestion } from '@contract';
 import { send } from '@/lib/client-api';
 import { withQuery } from '@/lib/paths';
+import type { OnPicture } from '@/lib/use-picture';
 import { Cover } from './cover';
+import { PasteButton } from './paste-button';
 import { PictureButton } from './picture-button';
 
 export type CoverChoice =
@@ -74,6 +76,8 @@ export function CoverPicker({ book, savedUrl, choice, onChoose }: Props) {
   const [wanted, setWanted] = useState(savedUrl === null);
   const { found, message } = useSuggestions(book.title, book.author, wanted);
   const own = choice.kind === 'own' ? choice : null;
+  const useOwn: OnPicture = (picture, url) =>
+    onChoose({ kind: 'own', picture, url });
 
   const cover = (coverUrl: string | null) => ({
     ...book,
@@ -116,31 +120,33 @@ export function CoverPicker({ book, savedUrl, choice, onChoose }: Props) {
             }
             onChoose={() => onChoose({ kind: 'found', suggestion })}
           >
-            <Cover
-              book={cover(suggestion.thumbnailUrl)}
-              className="w-[96px]"
-            />
+            <Cover book={cover(suggestion.thumbnailUrl)} className="w-[96px]" />
           </Option>
         ))}
       </div>
       <p role="status" className="hint min-h-6">
-        {message ??
-          (found.length > 0
-            ? 'Found online for this title. Pick one, or add your own picture.'
-            : !wanted
-              ? ''
-              : 'Type the title and we will look for covers.')}
+        {own
+          ? 'Your picture will be the cover.'
+          : (message ??
+            (found.length > 0
+              ? 'Found online for this title. Pick one, or add your own picture.'
+              : !wanted
+                ? ''
+                : 'Type the title and we will look for covers.'))}
       </p>
-      <div className="mt-3 flex flex-wrap items-center gap-5">
-        <PictureButton
-          onPicture={(picture, url) => onChoose({ kind: 'own', picture, url })}
-        >
-          Add my own picture
-        </PictureButton>
+      <div className="mt-3 flex flex-wrap items-start gap-x-4 gap-y-3">
+        <PictureButton onPicture={useOwn}>Upload a picture</PictureButton>
+        <PasteButton onPicture={useOwn} />
+      </div>
+      <p className="hint">
+        Copied one from an image search or somewhere else? Paste it with the
+        button, or press Ctrl and V anywhere on this page.
+      </p>
+      <div>
         {!wanted && (
           <button
             type="button"
-            className="link text-[17px]"
+            className="link mt-4 text-[17px]"
             onClick={() => setWanted(true)}
           >
             Look for other covers

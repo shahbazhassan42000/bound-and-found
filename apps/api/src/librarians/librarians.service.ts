@@ -4,15 +4,17 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
+import { dropWaysIn } from '../auth/claim-address.js';
 import { createPasswordLink } from '../auth/password-links.js';
 import type { SessionUser } from '../common/access.js';
+import { accountStatus, hasJoined } from '../common/accounts.js';
 import { env } from '../config/env.js';
 import type { Librarian, LibrarianInvite } from '../contract.js';
 import type { Database } from '../database/client.js';
 import { InjectDatabase } from '../database/database.module.js';
-import { account, profile, user } from '../database/schema.js';
+import { profile, user } from '../database/schema.js';
 import { Mailer } from '../mail/mailer.js';
 import { librarianInvite, librarianPromoted } from '../mail/templates.js';
 
@@ -49,19 +51,32 @@ export class LibrariansService {
    */
   async invite(form: InviteForm): Promise<LibrarianInvite> {
     const [existing] = await this.db
-      .select({ id: user.id, role: user.role })
+      .select({
+        id: user.id,
+        role: user.role,
+        haltedAt: user.haltedAt,
+        emailVerified: user.emailVerified,
+      })
       .from(user)
       .where(eq(user.email, form.email));
 
     if (existing && existing.role !== 'reader') {
       throw new ConflictException('That person is already a librarian');
     }
+    if (existing?.haltedAt) throw isOnHold();
     if (existing) {
-      await this.db
-        .update(user)
-        .set({ role: 'librarian' })
-        .where(eq(user.id, existing.id));
+      await this.db.transaction(async (tx) => {
+        await tx
+          .update(user)
+          .set({ role: 'librarian' })
+          .where(eq(user.id, existing.id));
+        // A stranger may have joined with this address, and must not come to
+        // the desk with a password of theirs. Only our link leads there now.
+        if (!existing.emailVerified) await dropWaysIn(tx, existing.id);
+      });
       const librarian = await this.one(existing.id);
+      // They have never been in, so they need a password to start with.
+      if (librarian.status !== 'active') return this.sendInvite(existing.id);
       const outcome = await this.mailer.send(
         librarian.email,
         librarianPromoted(librarian),
@@ -87,6 +102,7 @@ export class LibrariansService {
 
   async resend(id: string): Promise<LibrarianInvite> {
     const librarian = await this.one(id);
+    if (librarian.status === 'on_hold') throw isOnHold();
     if (librarian.status === 'active') {
       throw new ConflictException('They have already set up their account');
     }
@@ -133,7 +149,7 @@ export class LibrariansService {
     return toLibrarian(row);
   }
 
-  private rows(where?: ReturnType<typeof eq>) {
+  private rows(where?: SQL) {
     return this.db
       .select({
         id: user.id,
@@ -142,22 +158,34 @@ export class LibrariansService {
         role: user.role,
         tag: profile.tag,
         createdAt: user.createdAt,
-        joined: sql<boolean>`count(${account.id}) > 0`,
+        haltedAt: user.haltedAt,
+        emailVerified: user.emailVerified,
+        joined: hasJoined,
       })
       .from(user)
-      .leftJoin(account, eq(account.userId, user.id))
       .leftJoin(profile, eq(profile.userId, user.id))
       .where(and(inArray(user.role, ['admin', 'librarian']), where))
-      .groupBy(user.id, profile.userId)
       .$dynamic();
   }
 }
 
+const isOnHold = () =>
+  new ConflictException(
+    'That person is on hold. Let them back in first, under Users.',
+  );
+
 type Row = Awaited<ReturnType<LibrariansService['rows']>>[number];
 
-const toLibrarian = ({ joined, createdAt, role, ...rest }: Row): Librarian => ({
+const toLibrarian = ({
+  haltedAt,
+  emailVerified,
+  joined,
+  createdAt,
+  role,
+  ...rest
+}: Row): Librarian => ({
   ...rest,
   role: role === 'admin' ? 'admin' : 'librarian',
-  status: joined ? 'active' : 'invited',
+  status: accountStatus({ haltedAt, joined, emailVerified }),
   createdAt: createdAt.toISOString(),
 });

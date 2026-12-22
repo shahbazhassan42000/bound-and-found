@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ManagedBook, Page } from '@contract';
-import { BookSearch, STATUS, statusOf } from '@/components/book-search';
+import { BookStanding } from '@/components/book-standing';
 import { Cover } from '@/components/cover';
-import { OverdueLabel } from '@/components/date-slip';
 import { Pager, pageOf } from '@/components/pager';
-import { days, fullDate } from '@/lib/dates';
-import { single, withQuery } from '@/lib/paths';
+import { Search } from '@/components/search';
+import { ShelfButton } from '@/components/shelf-button';
+import { BY_TITLE, DESK_STATUS } from '@/lib/book-status';
+import { days } from '@/lib/dates';
+import { oneOf, single, withQuery } from '@/lib/paths';
 import { getCities, read, requireStaff } from '@/lib/server-api';
 
 export const metadata: Metadata = { title: 'Manage books' };
@@ -19,7 +21,7 @@ export default async function ManageBooksPage({
   await requireStaff();
   const query = await searchParams;
   const q = single(query.q).slice(0, 100);
-  const status = statusOf(single(query.status));
+  const status = oneOf(DESK_STATUS, single(query.status));
   const page = pageOf(single(query.page));
   const cities = await getCities();
   const chosen = single(query.city);
@@ -38,7 +40,13 @@ export default async function ManageBooksPage({
         </Link>
       </div>
       <div className="mt-8">
-        <BookSearch path="/manage/books" q={q} status={status} also={{ city }}>
+        <Search
+          path="/manage/books"
+          prompt={BY_TITLE}
+          q={q}
+          filter={{ name: 'status', value: status, choices: DESK_STATUS }}
+          also={{ city }}
+        >
           {cities.length > 1 && (
             <select
               name="city"
@@ -54,7 +62,7 @@ export default async function ManageBooksPage({
               ))}
             </select>
           )}
-        </BookSearch>
+        </Search>
       </div>
 
       {total === 0 && (
@@ -90,14 +98,17 @@ export default async function ManageBooksPage({
                 for {days(book.borrowDays)}.
               </p>
             </div>
-            <div className="col-start-2 sm:col-start-3 sm:max-w-[240px] sm:text-right">
-              <Standing book={book} />
-              <Link
-                href={`/manage/books/${book.id}`}
-                className="link mt-1 inline-block"
-              >
-                Edit<span className="sr-only"> {book.title}</span>
-              </Link>
+            <div className="col-start-2 sm:col-start-3 sm:max-w-[290px] sm:text-right">
+              <BookStanding book={book} />
+              <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 sm:justify-end">
+                <Link href={`/manage/books/${book.id}`} className="link">
+                  Preview<span className="sr-only">: {book.title}</span>
+                </Link>
+                <Link href={`/manage/books/${book.id}/edit`} className="link">
+                  Edit<span className="sr-only">: {book.title}</span>
+                </Link>
+                <ShelfButton book={book} className="link" />
+              </div>
             </div>
           </li>
         ))}
@@ -111,26 +122,5 @@ export default async function ManageBooksPage({
         }
       />
     </div>
-  );
-}
-
-function Standing({ book }: { book: ManagedBook }) {
-  if (book.loan) {
-    return (
-      <p>
-        {book.loan.overdue && (
-          <>
-            <OverdueLabel />{' '}
-          </>
-        )}
-        With <bdi>{book.loan.readerName}</bdi> until {fullDate(book.loan.dueAt)}
-      </p>
-    );
-  }
-  return (
-    <p className={book.status === 'available' ? 'text-burgundy' : undefined}>
-      {STATUS[book.status]}
-      {book.waiting > 1 && `, ${book.waiting} readers in line`}
-    </p>
   );
 }

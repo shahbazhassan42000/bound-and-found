@@ -1,8 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { type ToggleEvent, useEffect, useRef, useState } from 'react';
-import type { ManagedRequest, MyRequest, NotificationFeed } from '@contract';
+import {
+  type ReactNode,
+  type ToggleEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import type {
+  ManagedRequest,
+  MyRequest,
+  NotificationFeed,
+  WatchedBook,
+} from '@contract';
 import { CHANGED, send } from '@/lib/client-api';
 import { ago, days, spokenDate } from '@/lib/dates';
 import { AnswerButtons, AnswerDialog, type Answering } from './answer-dialog';
@@ -11,8 +22,8 @@ import { BellIcon } from './icons';
 
 const A_MINUTE = 60_000;
 
-/** Requests to answer for librarians, and answers for readers. */
-export function Bell({ staff }: { staff: boolean }) {
+/** Requests to answer at the desk, and answers for readers. */
+export function Bell({ atDesk }: { atDesk: boolean }) {
   const [feed, setFeed] = useState<NotificationFeed | null>(null);
   const [answering, setAnswering] = useState<Answering | null>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -24,7 +35,7 @@ export function Bell({ staff }: { staff: boolean }) {
       if (document.hidden) return;
       const next = await send<NotificationFeed>(
         'GET',
-        '/api/notifications',
+        atDesk ? '/api/notifications' : '/api/notifications?as=reader',
       ).catch(() => null);
       if (next && !left) setFeed(next);
     };
@@ -38,12 +49,12 @@ export function Bell({ staff }: { staff: boolean }) {
       document.removeEventListener('visibilitychange', load);
       window.removeEventListener(CHANGED, load);
     };
-  }, []);
+  }, [atDesk]);
 
-  // Opening the bell is reading it. A librarian's count is different: it only
+  // Opening the bell is reading it. The count at the desk is different: it only
   // goes down when requests are answered.
   function onToggle(event: ToggleEvent<HTMLDivElement>) {
-    if (event.newState !== 'open' || staff || !feed || unread === 0) return;
+    if (event.newState !== 'open' || atDesk || !feed || unread === 0) return;
     setFeed({ ...feed, unread: 0 });
     fetch('/api/notifications/seen', { method: 'POST' }).catch(() => {});
   }
@@ -54,9 +65,9 @@ export function Bell({ staff }: { staff: boolean }) {
     <>
       <button
         type="button"
-        className="bell-button relative rounded-full md:order-last p-1.5 text-slate hover:text-burgundy"
+        className="relative rounded-full p-1.5 text-slate hover:text-burgundy"
         popoverTarget="bell-panel"
-        aria-label={describe(staff, unread)}
+        aria-label={describe(atDesk, unread)}
       >
         <BellIcon className="size-7" />
         {unread > 0 && (
@@ -70,15 +81,15 @@ export function Bell({ staff }: { staff: boolean }) {
         ref={panel}
         id="bell-panel"
         popover="auto"
-        className="bell-panel"
+        className="drop w-[410px]"
         onToggle={onToggle}
       >
         <div className="flex items-baseline justify-between gap-4">
           <h2 className="text-xl">
-            {staff ? 'Requests to answer' : 'Your requests'}
+            {atDesk ? 'Requests to answer' : 'Your requests'}
           </h2>
           <Link
-            href={staff ? '/manage/requests' : '/profile'}
+            href={atDesk ? '/manage/requests' : '/requests'}
             className="link text-[15px]"
             onClick={close}
           >
@@ -86,9 +97,9 @@ export function Bell({ staff }: { staff: boolean }) {
           </Link>
         </div>
 
-        {feed && feed.managed.length + feed.mine.length === 0 && (
+        {feed && [feed.managed, feed.mine, feed.back].every(isEmpty) && (
           <p className="mt-4 text-[17px] text-slate">
-            {staff
+            {atDesk
               ? 'Nothing is waiting for an answer.'
               : 'Nothing yet. Ask for a book and the answer will appear here.'}
           </p>
@@ -106,13 +117,15 @@ export function Bell({ staff }: { staff: boolean }) {
               />
             </li>
           ))}
+          {feed?.back.map((watched) => (
+            <News key={`back-${watched.book.id}`} unread={watched.unread}>
+              <Back watched={watched} onOpen={close} />
+            </News>
+          ))}
           {feed?.mine.map((request) => (
-            <li
-              key={request.id}
-              className={`py-4 pl-3 ${request.unread ? 'border-l-4 border-l-burgundy' : ''}`}
-            >
+            <News key={request.id} unread={request.unread}>
               <Answer request={request} />
-            </li>
+            </News>
           ))}
         </ul>
       </div>
@@ -122,13 +135,28 @@ export function Bell({ staff }: { staff: boolean }) {
   );
 }
 
-function describe(staff: boolean, unread: number) {
+const isEmpty = (list: unknown[]) => list.length === 0;
+
+const News = ({
+  unread,
+  children,
+}: {
+  unread: boolean;
+  children: ReactNode;
+}) => (
+  <li className={`py-4 pl-3 ${unread ? 'border-l-4 border-l-burgundy' : ''}`}>
+    {children}
+  </li>
+);
+
+function describe(atDesk: boolean, unread: number) {
   if (unread === 0) return 'Notifications';
-  if (staff) return `Notifications: ${unread} to answer`;
+  if (atDesk) return `Notifications: ${unread} to answer`;
   return `Notifications: ${unread} new`;
 }
 
 function Waiting({ request }: { request: ManagedRequest }) {
+  if (request.status === 'lent') return <WantsLonger request={request} />;
   return (
     <div>
       <p className="text-[17px] leading-snug">
@@ -144,15 +172,50 @@ function Waiting({ request }: { request: ManagedRequest }) {
   );
 }
 
+function WantsLonger({ request }: { request: ManagedRequest }) {
+  const { reader, book, dueAt, moreTime } = request;
+  return (
+    <div>
+      <p className="text-[17px] leading-snug">
+        <bdi>{reader.name}</bdi> would like to keep{' '}
+        <bdi className="text-burgundy">{book.title}</bdi> until{' '}
+        {moreTime && spokenDate(moreTime.until)}
+      </p>
+      <p className="mt-1 flex flex-wrap items-center gap-2 text-[15px] text-slate">
+        {request.overdue && <OverdueLabel />}
+        Asked {moreTime && ago(moreTime.askedAt)}, due{' '}
+        {dueAt && spokenDate(dueAt)}
+      </p>
+    </div>
+  );
+}
+
+function Back({
+  watched: { book, toldAt },
+  onOpen,
+}: {
+  watched: WatchedBook;
+  onOpen: () => void;
+}) {
+  return (
+    <>
+      <p className="text-[17px] leading-snug">
+        <bdi className="text-burgundy">{book.title}</bdi> is back on the shelf.{' '}
+        <Link href={`/books/${book.id}`} className="link" onClick={onOpen}>
+          Ask for it
+        </Link>
+      </p>
+      <p className="mt-1 text-[15px] text-slate">{toldAt && ago(toldAt)}</p>
+    </>
+  );
+}
+
 function Answer({ request }: { request: MyRequest }) {
+  const { moreTime } = request;
   const title = <bdi className="text-burgundy">{request.book.title}</bdi>;
   const news = {
     pending: <>You asked for {title}. A librarian will answer soon.</>,
-    lent: (
-      <>
-        {title} is yours until {request.dueAt && spokenDate(request.dueAt)}
-      </>
-    ),
+    lent: <Loan request={request} title={title} />,
     declined: <>We could not lend you {title}</>,
     passed_over: <>Sorry, {title} went to a reader who asked before you</>,
     returned: <>You returned {title}. Thank you.</>,
@@ -164,8 +227,52 @@ function Answer({ request }: { request: MyRequest }) {
       <p className="text-[17px] leading-snug">{news}</p>
       <p className="mt-1 flex flex-wrap items-center gap-2 text-[15px] text-slate">
         {request.overdue && <OverdueLabel />}
-        {ago(request.returnedAt ?? request.respondedAt ?? request.createdAt)}
+        {ago(
+          request.returnedAt ??
+            moreTime?.answeredAt ??
+            moreTime?.askedAt ??
+            request.respondedAt ??
+            request.createdAt,
+        )}
       </p>
     </>
   );
+}
+
+/** A book the reader has, and whether they can keep it longer. */
+function Loan({ request, title }: { request: MyRequest; title: ReactNode }) {
+  const { overdue, moreTime } = request;
+  const dueOn = request.dueAt && spokenDate(request.dueAt);
+  const stillDue = `It ${overdue ? 'was' : 'is still'} due on ${dueOn}.`;
+  switch (moreTime?.status) {
+    case 'pending':
+      return (
+        <>
+          You asked for more time with {title}. {stillDue}
+        </>
+      );
+    case 'declined':
+      return (
+        <>
+          We could not give you more time with {title}. {stillDue}
+        </>
+      );
+    default:
+      if (overdue) {
+        return (
+          <>
+            {title} was due on {dueOn}
+          </>
+        );
+      }
+      return moreTime ? (
+        <>
+          You can keep {title} until {dueOn}
+        </>
+      ) : (
+        <>
+          {title} is yours until {dueOn}
+        </>
+      );
+  }
 }

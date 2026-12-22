@@ -1,9 +1,7 @@
 import { beforeAll, describe, expect, inject, it } from 'vitest';
 import type { SamlSetup, SignInOptions } from '../../src/contract.js';
 import { identityProvider, type Person } from './identity-provider.js';
-import { PASSWORD, signInAsAdmin, Visitor } from './support.js';
-
-type Problem = { message: string };
+import { type Problem, signInAsAdmin, signUp, Visitor } from './support.js';
 
 const university = identityProvider(inject('workdir'), 'sso.example.edu');
 const amna: Person = {
@@ -143,12 +141,7 @@ describe('signing in with SAML', () => {
 
   it('does not take over an account that has a password', async () => {
     const email = 'bilal@example.edu';
-    await new Visitor().post('/api/auth/sign-up/email', {
-      name: 'Bilal Ahmed',
-      email,
-      password: PASSWORD,
-      city: 'Lahore',
-    });
+    await signUp('Bilal Ahmed', 'Lahore', { email });
     const { address, form } = await university.answer(
       await askToSignIn(email),
       ourMetadata,

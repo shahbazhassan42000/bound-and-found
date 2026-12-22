@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { ManagedRequest, Page } from '@contract';
+import type { Page, PastRequest } from '@contract';
 import { Cover } from '@/components/cover';
 import { Pager, pageOf } from '@/components/pager';
 import { fullDate } from '@/lib/dates';
@@ -14,7 +14,7 @@ export default async function HistoryPage({
   searchParams,
 }: PageProps<'/manage/history'>) {
   const page = pageOf(single((await searchParams).page));
-  const { items, total } = await read<Page<ManagedRequest>>(
+  const { items, total } = await read<Page<PastRequest>>(
     withQuery('/api/manage/requests', { view: 'history', page }),
   );
 
@@ -59,8 +59,8 @@ export default async function HistoryPage({
   );
 }
 
-function Outcome({ request }: { request: ManagedRequest }) {
-  const reader = <bdi>{request.reader.name}</bdi>;
+function Outcome({ request }: { request: PastRequest }) {
+  const reader = <bdi>{request.reader?.name ?? 'A former member'}</bdi>;
   const librarian = <bdi>{request.respondedByName ?? 'A librarian'}</bdi>;
   const answered = request.respondedAt && fullDate(request.respondedAt);
   switch (request.status) {

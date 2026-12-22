@@ -1,10 +1,16 @@
 import type { Metadata } from 'next';
 import type { ManagedRequest, Page } from '@contract';
-import { ConfirmButton } from '@/components/confirm-button';
+import { AnswerRequest } from '@/components/answer-dialog';
 import { Cover } from '@/components/cover';
 import { DateSlip, OverdueLabel } from '@/components/date-slip';
+import { MarkReturned } from '@/components/mark-returned';
 import { Pager, pageOf } from '@/components/pager';
-import { Owner, ReaderContact } from '@/components/reader-contact';
+import {
+  Owner,
+  ReaderContact,
+  WaitingForIt,
+} from '@/components/reader-contact';
+import { spokenDate } from '@/lib/dates';
 import { single, withQuery } from '@/lib/paths';
 import { read } from '@/lib/server-api';
 
@@ -51,7 +57,7 @@ export default async function LoansPage({
 }
 
 function Loan({ loan }: { loan: ManagedRequest }) {
-  const { book } = loan;
+  const { book, moreTime, firstDueAt } = loan;
   return (
     <li className="card grid items-center gap-x-7 gap-y-5 sm:grid-cols-[92px_1fr_auto]">
       <Cover book={book} className="w-[92px]" />
@@ -71,25 +77,30 @@ function Loan({ loan }: { loan: ManagedRequest }) {
             Lent by <bdi>{loan.respondedByName}</bdi>
           </p>
         )}
+        {firstDueAt && (
+          <p className="mt-1 text-slate">
+            They were given more time. It was first due on{' '}
+            {spokenDate(firstDueAt)}.
+          </p>
+        )}
+        <WaitingForIt watchers={loan.watchers} className="mt-1 text-slate" />
         {loan.librarianNote && (
           <p dir="auto" className="mt-2 font-hand text-[19px] leading-snug">
             “{loan.librarianNote}”
           </p>
         )}
+        {moreTime?.status === 'pending' && (
+          <div className="mt-4">
+            <p className="mb-2">
+              They would like to keep it until {spokenDate(moreTime.until)}
+            </p>
+            <AnswerRequest request={loan} />
+          </div>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-5 sm:flex-col">
         {loan.dueAt && <DateSlip dueAt={loan.dueAt} overdue={loan.overdue} />}
-        <ConfirmButton
-          label="Mark as returned"
-          className="btn btn-outline"
-          question={`Is ${book.title} back?`}
-          yes="Yes, it is back"
-          no="Not yet"
-          method="POST"
-          path={`/api/manage/requests/${loan.id}/return`}
-        >
-          It goes back on the shelf, and other readers can ask for it.
-        </ConfirmButton>
+        <MarkReturned loan={loan} />
       </div>
     </li>
   );

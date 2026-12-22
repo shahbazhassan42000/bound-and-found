@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { env } from '../config/env.js';
 import type { CoverSuggestion } from '../contract.js';
-import { LOOKUP_HEADERS } from './remote-cover.js';
+import { LOOKUP_HEADERS } from '../pictures/remote-picture.js';
 
 const TIMEOUT_MS = 7_000;
 const SHOWN = 12;

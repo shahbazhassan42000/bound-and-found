@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { waitUntil } from '@vercel/functions';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 import { createTransport, type Transporter } from 'nodemailer';
 import { env } from '../config/env.js';
 import type { Database } from '../database/client.js';
@@ -9,6 +9,9 @@ import { emailLog } from '../database/schema.js';
 import type { Email } from './templates.js';
 
 type Outcome = 'sent' | 'failed' | 'skipped' | 'duplicate';
+
+/** How many of one kind of email a stranger can have us send to an address. */
+const MOST_AN_HOUR = 5;
 
 export interface Outgoing {
   to: string;
@@ -120,6 +123,32 @@ export class Mailer {
           this.logger.error(`Could not prepare emails: ${String(error)}`);
         }
       })(),
+    );
+  }
+
+  /**
+   * For the emails that anyone can set off by typing in someone's address. The
+   * person gets a few an hour at most, so the site cannot be used to fill up an
+   * inbox, or to use up what the mail server lets us send.
+   */
+  sendSparingly(
+    to: string,
+    kind: Email['kind'],
+    write: () => Email | Promise<Email>,
+  ): void {
+    const lately = this.db.$count(
+      emailLog,
+      and(
+        eq(emailLog.toEmail, to),
+        eq(emailLog.kind, kind),
+        inArray(emailLog.status, ['sending', 'sent']),
+        gt(emailLog.createdAt, sql`now() - interval '1 hour'`),
+      ),
+    );
+    this.sendLater(
+      lately.then(async (count) =>
+        count < MOST_AN_HOUR ? [{ to, email: await write() }] : [],
+      ),
     );
   }
 

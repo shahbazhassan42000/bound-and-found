@@ -1,8 +1,14 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { BookStatus } from '../contract.js';
 import type { Transaction } from '../database/client.js';
-import { book, borrowRequest, location, user } from '../database/schema.js';
+import {
+  book,
+  bookWatch,
+  borrowRequest,
+  location,
+  user,
+} from '../database/schema.js';
 
 /**
  * Everything that changes who has a book, or who is waiting for it, takes this
@@ -21,6 +27,7 @@ export async function lockBook(tx: Transaction, bookId: number) {
       borrowDays: book.borrowDays,
       locationId: book.locationId,
       cityName: location.name,
+      hiddenAt: book.hiddenAt,
     })
     .from(book)
     .innerJoin(location, eq(location.id, book.locationId))
@@ -29,6 +36,30 @@ export async function lockBook(tx: Transaction, bookId: number) {
   if (!locked) throw new NotFoundException('That book is no longer listed');
   return locked;
 }
+
+export async function findRequest(tx: Transaction, id: number) {
+  const [found] = await tx
+    .select({
+      bookId: borrowRequest.bookId,
+      readerId: user.id,
+      status: borrowRequest.status,
+      lentAt: borrowRequest.respondedAt,
+      dueAt: borrowRequest.dueAt,
+      reader: { name: user.name, email: user.email },
+    })
+    .from(borrowRequest)
+    .innerJoin(user, eq(user.id, borrowRequest.readerId))
+    .where(eq(borrowRequest.id, id));
+  return found;
+}
+
+/** What a reader hears of a book that is elsewhere, or hidden. */
+export const notOnTheirShelves = () =>
+  new NotFoundException('That book is not on the shelves in your city');
+export const noSuchRequest = () =>
+  new NotFoundException('That request does not exist');
+export const alreadyAnswered = () =>
+  new ConflictException('That request has already been answered');
 
 /** Closes requests still waiting, and says whose they were. */
 export async function closePending(
@@ -53,6 +84,29 @@ export async function closePending(
     )
     .returning({ name: user.name, email: user.email });
   return closed;
+}
+
+/**
+ * The readers who asked to hear when this book is back, each marked as told.
+ * Someone who has moved to another city could not borrow it, so they are not.
+ */
+export async function claimWatchers(
+  tx: Transaction,
+  { id, locationId }: { id: number; locationId: number },
+) {
+  return tx
+    .update(bookWatch)
+    .set({ toldAt: new Date() })
+    .from(user)
+    .where(
+      and(
+        eq(bookWatch.bookId, id),
+        isNull(bookWatch.toldAt),
+        eq(user.id, bookWatch.readerId),
+        eq(user.locationId, locationId),
+      ),
+    )
+    .returning({ name: user.name, email: user.email });
 }
 
 /** Works out the book's status from its requests and stores it. */

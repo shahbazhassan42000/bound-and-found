@@ -4,6 +4,13 @@ import type { Role } from '@contract';
 export const homeFor = (role: Role) =>
   role === 'reader' ? '/books' : '/manage/requests';
 
+/**
+ * Librarians borrow books too, so they have two sides to the site. The address
+ * says which one they are on.
+ */
+export const isAtDesk = (pathname: string) =>
+  pathname === '/manage' || pathname.startsWith('/manage/');
+
 const HERE = 'http://here.invalid';
 
 /**
@@ -28,7 +35,20 @@ export function withQuery(path: string, values: Values): string {
   return query.size ? `${path}?${query}` : path;
 }
 
+/**
+ * The sign-in page, as the place to come back to from Google or from a link in
+ * an email. Better Auth turns down addresses with a bare asterisk in them.
+ */
+export const signInAgain = (values: Values): string =>
+  withQuery('/sign-in', values).replaceAll('*', '%2A');
+
 /** One search value as text, whatever was typed into the address. */
 export function single(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value)?.trim() ?? '';
 }
+
+/** A choice in an address, or empty when it is not one of ours. */
+export const oneOf = <K extends string>(
+  choices: Record<K, string>,
+  value: string,
+): K | '' => (Object.hasOwn(choices, value) ? (value as K) : '');

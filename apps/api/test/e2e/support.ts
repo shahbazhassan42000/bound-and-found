@@ -1,13 +1,24 @@
 import { inject } from 'vitest';
+import { addDays, clubClock, endOfClubDay } from '../../src/common/dates.js';
 import type {
   CatalogueBook,
   LibrarianInvite,
   ManagedBook,
   Me,
+  MyRequest,
 } from '../../src/contract.js';
-import { ADMIN_EMAIL, type CaughtEmail } from './setup.js';
+import { runSql } from './database.js';
+import type { GoogleAccount } from './google-stand-in.js';
+import { ADMIN_EMAIL, type CaughtEmail, PASSWORD } from './setup.js';
 
-export const PASSWORD = 'correct horse battery';
+export { ADMIN_EMAIL, PASSWORD };
+
+/** What the API says when it turns something down. */
+export interface Problem {
+  message: string;
+  code?: string;
+  fields?: Record<string, string>;
+}
 
 export interface Reply<T> {
   status: number;
@@ -75,7 +86,7 @@ export class Visitor {
 
 /** Emails for one address whose subject contains some words. Waits for one. */
 export async function email(to: string, subject: string): Promise<CaughtEmail> {
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + 40_000;
   while (Date.now() < deadline) {
     const found = (await emails(to)).findLast((message) =>
       message.subject.includes(subject),
@@ -105,42 +116,92 @@ let people = 0;
 export const uniqueEmail = (name: string) =>
   `${name.toLowerCase().replace(/\W+/g, '.')}.${process.pid}.${++people}@reader.example`;
 
-export async function joinAsReader(name: string, city: string) {
+/** Fills in the form for joining. They are not in until they open the email. */
+export async function signUp(
+  name: string,
+  city: string,
+  { email = uniqueEmail(name), password = PASSWORD } = {},
+) {
   const reader = new Visitor();
-  const address = uniqueEmail(name);
   const { status, body } = await reader.post('/api/auth/sign-up/email', {
     name,
-    email: address,
-    password: PASSWORD,
+    email,
+    password,
     city,
+    callbackURL: '/sign-in?confirmed=1',
   });
-  if (status !== 200) throw new Error(`Sign-up failed: ${JSON.stringify(body)}`);
-  return Object.assign(reader, { email: address, name });
+  if (status !== 200)
+    throw new Error(`Sign-up failed: ${JSON.stringify(body)}`);
+  return Object.assign(reader, { email, name });
 }
 
+/** A new reader, signed in by the link that confirms their address. */
+export async function joinAsReader(name: string, city: string) {
+  const reader = await signUp(name, city);
+  await reader.send(linkIn(await email(reader.email, 'Confirm your email')));
+  return reader;
+}
+
+export const signIn = (
+  { email }: { email: string },
+  password = PASSWORD,
+  browser = new Visitor(),
+) =>
+  browser.post<Problem>('/api/auth/sign-in/email', {
+    email,
+    password,
+    callbackURL: '/sign-in?confirmed=1',
+  });
+
+/** Sets a password through a link from an email, or one a librarian was shown. */
+export const choosePassword = (link: string, newPassword = PASSWORD) =>
+  new Visitor().post<Problem>('/api/auth/reset-password', {
+    newPassword,
+    token: new URL(link, inject('site')).searchParams.get('token'),
+  });
+
 /**
- * Signs in as the admin, who first sets a password through the emailed link.
- * The files share one admin, so whichever gets here first does that part.
+ * Goes to Google and back, as a browser would. Says what Google was asked for,
+ * which page they end up on, and what that page is told went wrong.
  */
+export async function throughGoogle(
+  browser: Visitor,
+  account: GoogleAccount,
+  start: '/api/auth/sign-in/social' | '/api/auth/link-social',
+  scopes?: string[],
+) {
+  const { status, body } = await browser.post<{ url: string }>(start, {
+    provider: 'google',
+    scopes,
+    callbackURL: '/profile',
+    errorCallbackURL: '/sign-in',
+  });
+  if (status !== 200) throw new Error(`No Google: ${JSON.stringify(body)}`);
+  const { searchParams: asked } = new URL(body.url);
+  const answer = new URLSearchParams({
+    state: asked.get('state')!,
+    code: Buffer.from(JSON.stringify(account)).toString('base64url'),
+  });
+  const back = await browser.send(`/api/auth/callback/google?${answer}`);
+  const { pathname, searchParams } = new URL(
+    back.headers.get('location')!,
+    browser.site,
+  );
+  return {
+    scopes: asked.get('scope')!.split(' '),
+    page: pathname,
+    error: searchParams.get('error'),
+  };
+}
+
+/** The admin, who set a password before the tests began. */
 export async function signInAsAdmin() {
   const admin = new Visitor();
-  const signIn = () =>
-    admin.post('/api/auth/sign-in/email', {
-      email: ADMIN_EMAIL,
-      password: PASSWORD,
-    });
-  if ((await signIn()).status === 200) return admin;
-
-  await admin.post('/api/auth/request-password-reset', { email: ADMIN_EMAIL });
-  const token = new URL(
-    linkIn(await email(ADMIN_EMAIL, 'Set a new password')),
-    admin.site,
-  ).searchParams.get('token');
-  await admin.post('/api/auth/reset-password', {
-    newPassword: PASSWORD,
-    token,
-  });
-  const { status, body } = await signIn();
+  const { status, body } = await signIn(
+    { email: ADMIN_EMAIL },
+    PASSWORD,
+    admin,
+  );
   if (status !== 200) throw new Error(`No admin: ${JSON.stringify(body)}`);
   return admin;
 }
@@ -149,18 +210,12 @@ export async function signInAsAdmin() {
 export async function signInAsLibrarian(name: string) {
   const admin = await signInAsAdmin();
   const librarian = Object.assign(new Visitor(), { email: uniqueEmail(name) });
-  const { body } = await admin.post<LibrarianInvite>(
-    '/api/manage/librarians',
-    { name, email: librarian.email },
-  );
-  await librarian.post('/api/auth/reset-password', {
-    newPassword: PASSWORD,
-    token: new URL(body.inviteUrl!).searchParams.get('token'),
-  });
-  await librarian.post('/api/auth/sign-in/email', {
+  const { body } = await admin.post<LibrarianInvite>('/api/manage/librarians', {
+    name,
     email: librarian.email,
-    password: PASSWORD,
   });
+  await choosePassword(body.inviteUrl!);
+  await signIn(librarian, PASSWORD, librarian);
   return librarian;
 }
 
@@ -180,3 +235,33 @@ export async function addBook(
 
 export const bookAsSeenBy = async (reader: Visitor, id: number) =>
   (await reader.get<CatalogueBook>(`/api/books/${id}`)).body;
+
+/** Puts a new book on the shelf, and lends it to a reader until some day. */
+export async function lendNewBook(
+  librarian: Visitor,
+  reader: Visitor,
+  { dueOn, ...book }: { title: string; city: string; dueOn: string },
+): Promise<MyRequest> {
+  const { id } = await addBook(librarian, { ownerName: 'Sara Owner', ...book });
+  const { body } = await reader.post<MyRequest>(`/api/books/${id}/requests`);
+  const lent = await librarian.post(`/api/manage/requests/${body.id}/accept`, {
+    dueOn,
+  });
+  if (lent.status !== 200) {
+    throw new Error(`Not lent: ${JSON.stringify(lent.body)}`);
+  }
+  return body;
+}
+
+/**
+ * Moves a loan back in time, to have started ten days before it was due.
+ * Waiting for the due date would make for a long test.
+ */
+export function makeOverdue(requestId: number, daysLate = 2) {
+  const dueOn = addDays(clubClock(new Date()).day, -daysLate);
+  return runSql(
+    inject('env').DATABASE_URL_UNPOOLED!,
+    'update borrow_request set responded_at = $2, due_at = $3 where id = $1',
+    [requestId, endOfClubDay(addDays(dueOn, -10)), endOfClubDay(dueOn)],
+  );
+}

@@ -1,9 +1,5 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
-import {
-  CurrentUser,
-  ReadersOnly,
-  type SessionUser,
-} from '../common/access.js';
+import { CurrentUser, type SessionUser } from '../common/access.js';
 import {
   type CatalogueQuery,
   catalogueQuery,
@@ -12,7 +8,6 @@ import {
 import { BooksService } from './books.service.js';
 
 /** The shelves in the reader's own city. */
-@ReadersOnly()
 @Controller('api/books')
 export class BooksController {
   constructor(private readonly books: BooksService) {}

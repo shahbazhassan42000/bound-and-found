@@ -1,0 +1,296 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import type { MyRequest, WatchedBook } from '@contract';
+import { AskForMoreTime } from '@/components/ask-for-more-time';
+import { ConfirmButton } from '@/components/confirm-button';
+import { Cover } from '@/components/cover';
+import { DateSlip, OverdueLabel } from '@/components/date-slip';
+import { WatchButton } from '@/components/watch-button';
+import { ago, days, fullDate, spokenDate } from '@/lib/dates';
+import { read, requireSignedIn } from '@/lib/server-api';
+
+export const metadata: Metadata = { title: 'My requests' };
+
+/** Every book someone has asked for: now, waiting, and before. */
+export default async function MyRequestsPage() {
+  await requireSignedIn('/requests');
+  const [requests, watched] = await Promise.all([
+    read<MyRequest[]>('/api/requests'),
+    read<WatchedBook[]>('/api/watches'),
+  ]);
+  const loans = requests
+    .filter(({ status }) => status === 'lent')
+    .sort((a, b) => (a.dueAt ?? '').localeCompare(b.dueAt ?? ''));
+  const waiting = requests.filter(({ status }) => status === 'pending');
+  const earlier = requests.filter(
+    ({ status }) => status !== 'lent' && status !== 'pending',
+  );
+
+  return (
+    <div className="mx-auto w-full max-w-[860px] px-6 pt-11 pb-28">
+      <h1 className="text-[34px]">My requests</h1>
+
+      {requests.length + watched.length === 0 && (
+        <div className="mt-16 text-center">
+          <p className="text-[22px]">You have not asked for a book yet</p>
+          <Link href="/books" className="btn btn-solid mt-6">
+            See the books in your city
+          </Link>
+        </div>
+      )}
+
+      {loans.length > 0 && (
+        <Section title="With you now">
+          {loans.map((request) => (
+            <Loan key={request.id} request={request} />
+          ))}
+        </Section>
+      )}
+
+      {waiting.length > 0 && (
+        <Section title="Waiting for an answer">
+          {waiting.map((request) => (
+            <Waiting key={request.id} request={request} />
+          ))}
+        </Section>
+      )}
+
+      {watched.length > 0 && (
+        <Section title="Books you are waiting for">
+          {watched.map((one) => (
+            <Watched key={one.book.id} watched={one} />
+          ))}
+        </Section>
+      )}
+
+      {earlier.length > 0 && (
+        <Section title="Earlier requests">
+          {earlier.map((request) => (
+            <Earlier key={request.id} request={request} />
+          ))}
+        </Section>
+      )}
+    </div>
+  );
+}
+
+const Section = ({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) => (
+  <section className="mt-12">
+    <h2 className="text-[26px]">{title}</h2>
+    <ul className="mt-5 flex flex-col gap-5">{children}</ul>
+  </section>
+);
+
+function Loan({ request }: { request: MyRequest }) {
+  const { book } = request;
+  return (
+    <li className="card grid items-center gap-x-7 gap-y-6 sm:grid-cols-[92px_1fr_auto]">
+      <Cover book={book} className="w-[92px]" />
+      <div className="text-[17px]">
+        {request.overdue && <OverdueLabel />}
+        <BookName book={book} />
+        <p className="mt-3">
+          It belongs to <bdi>{book.ownerName}</bdi> in{' '}
+          <bdi>{book.cityName}</bdi>.
+          {request.ownerContact && (
+            <>
+              {' '}
+              Reach them at <bdi>{request.ownerContact}</bdi>.
+            </>
+          )}
+        </p>
+        {request.overdue && request.dueAt && (
+          <p className="mt-2">
+            It was due on {spokenDate(request.dueAt)}. Please return it now.
+          </p>
+        )}
+        <LibrarianNote note={request.librarianNote} />
+        <MoreTime request={request} />
+      </div>
+      {request.dueAt && (
+        <DateSlip dueAt={request.dueAt} overdue={request.overdue} />
+      )}
+    </li>
+  );
+}
+
+/** What came of asking to keep it longer, and a way to ask again. */
+function MoreTime({ request }: { request: MyRequest }) {
+  const { moreTime } = request;
+  if (moreTime?.status === 'pending') {
+    return (
+      <div className="mt-4">
+        <p>
+          You asked {ago(moreTime.askedAt)} to keep it until{' '}
+          {spokenDate(moreTime.until)}. A librarian will answer soon, and until
+          then the date stays as it is.
+        </p>
+        <div className="mt-3">
+          <ConfirmButton
+            label="Cancel this request"
+            question="Cancel your request for more time?"
+            yes="Cancel my request"
+            no="Keep it"
+            method="POST"
+            path={`/api/requests/${request.id}/more-time/cancel`}
+          >
+            {request.overdue
+              ? 'The book is overdue, so please return it now.'
+              : request.dueAt &&
+                `The book is still due back on ${spokenDate(request.dueAt)}.`}
+          </ConfirmButton>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-4">
+      {moreTime?.answeredAt && (
+        <div className="mb-3">
+          <p>
+            {moreTime.status === 'granted'
+              ? `You were given more time ${ago(moreTime.answeredAt)}.`
+              : `You asked for more time, and we had to say no ${ago(moreTime.answeredAt)}.`}
+          </p>
+          <LibrarianNote note={moreTime.librarianNote} />
+        </div>
+      )}
+      <AskForMoreTime request={request} />
+    </div>
+  );
+}
+
+function Waiting({ request }: { request: MyRequest }) {
+  return (
+    <li className="card grid grid-cols-[60px_1fr] items-start gap-x-6 text-[17px]">
+      <Cover book={request.book} className="w-[60px]" />
+      <div>
+        <BookName book={request.book} />
+        <p className="mt-2">
+          Asked {ago(request.createdAt)}, for {days(request.requestedDays)}.{' '}
+          {request.position === 1
+            ? 'You are next in line.'
+            : `You are number ${request.position} in line.`}
+        </p>
+        <div className="mt-3">
+          <ConfirmButton
+            label="Cancel this request"
+            question="Cancel your request?"
+            yes="Cancel my request"
+            no="Keep it"
+            method="POST"
+            path={`/api/requests/${request.id}/cancel`}
+          >
+            If someone else asks for it, they will be ahead of you.
+          </ConfirmButton>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function Watched({ watched: { book, toldAt } }: { watched: WatchedBook }) {
+  return (
+    <li className="card grid grid-cols-[60px_1fr] items-start gap-x-6 text-[17px]">
+      <Cover book={book} className="w-[60px]" />
+      <div>
+        <BookName book={book} />
+        {toldAt ? (
+          <p className="mt-2">
+            It is back on the shelf.{' '}
+            <Link href={`/books/${book.id}`} className="link">
+              Ask for it
+            </Link>{' '}
+            before someone else does.
+          </p>
+        ) : (
+          <>
+            <p className="mt-2">
+              Another reader has it. We will email you when it is back.
+            </p>
+            <div className="mt-3">
+              <WatchButton bookId={book.id} watching />
+            </div>
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Earlier({ request }: { request: MyRequest }) {
+  const { status, book, respondedAt, returnedAt } = request;
+  return (
+    <li className="grid grid-cols-[60px_1fr] items-start gap-x-6 text-[17px]">
+      <Cover book={book} className="w-[60px]" />
+      <div>
+        <BookName book={book} />
+        {status === 'returned' && returnedAt && (
+          <p className="mt-1.5 text-slate">
+            Returned on {fullDate(returnedAt)}. Thank you.
+          </p>
+        )}
+        {status === 'cancelled' && (
+          <p className="mt-1.5 text-slate">You cancelled this request.</p>
+        )}
+        {status === 'passed_over' && (
+          <div className="panel mt-3">
+            Sorry, this book went to another reader who asked for it before you
+            did.{' '}
+            {book.listed && (
+              <>
+                You can ask again once it is back on the shelf, and{' '}
+                <Link
+                  href={`/books/${book.id}`}
+                  className="underline underline-offset-[3px]"
+                >
+                  its page
+                </Link>{' '}
+                can tell you when that is.
+              </>
+            )}
+          </div>
+        )}
+        {status === 'declined' && (
+          <>
+            <p className="mt-1.5 text-slate">
+              We had to say no to this one
+              {respondedAt && ` on ${fullDate(respondedAt)}`}.
+            </p>
+            <LibrarianNote note={request.librarianNote} />
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
+
+const BookName = ({
+  book,
+}: {
+  book: Pick<MyRequest['book'], 'title' | 'author'>;
+}) => (
+  <h3 dir="auto" className="text-[21px] leading-snug">
+    {book.title}
+    {book.author && (
+      <span className="block text-[17px] text-slate">{book.author}</span>
+    )}
+  </h3>
+);
+
+const LibrarianNote = ({ note }: { note: string | null }) =>
+  note && (
+    <blockquote className="mt-3 border-l-[3px] border-burgundy pl-4">
+      <span className="text-[15px] text-slate">The librarian wrote</span>
+      <p dir="auto" className="font-hand text-[19px] whitespace-pre-line">
+        {note}
+      </p>
+    </blockquote>
+  );

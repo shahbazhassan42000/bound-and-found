@@ -29,7 +29,8 @@ const contentSecurityPolicy = [
   `img-src 'self' data: blob: ${COVER_SOURCES}`,
   "style-src 'self' 'unsafe-inline'",
   `script-src 'self' 'unsafe-inline'${development ? " 'unsafe-eval'" : ''}`,
-  `connect-src 'self'${development ? ' ws:' : ''}`,
+  // A small picture is sometimes copied as "data:" text, which we then read.
+  `connect-src 'self' data:${development ? ' ws:' : ''}`,
   "font-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",

@@ -22,6 +22,22 @@ export const ReaderContact = ({
   </>
 );
 
+/** How many others asked to be told when it is back, if any did. */
+export const WaitingForIt = ({
+  watchers,
+  className,
+}: {
+  watchers: number;
+  className?: string;
+}) =>
+  watchers > 0 && (
+    <p className={className}>
+      {watchers === 1
+        ? 'Another reader is waiting for it to come back.'
+        : `${watchers} other readers are waiting for it to come back.`}
+    </p>
+  );
+
 /** Whose book it is, and how to reach them. */
 export const Owner = ({ book }: { book: ManagedRequest['book'] }) => (
   <>

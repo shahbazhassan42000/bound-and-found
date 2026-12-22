@@ -1,5 +1,5 @@
 import { and, eq, type SQL, sql } from 'drizzle-orm';
-import { isActiveStaff } from '../common/staff.js';
+import { isActiveStaff } from '../common/accounts.js';
 import type { AlertSettings } from '../contract.js';
 import type { Database } from '../database/client.js';
 import { alertSettings, user } from '../database/schema.js';
@@ -13,13 +13,14 @@ export const EVERYTHING_ON: AlertSettings = {
   newRequests: true,
   dailyUnanswered: true,
   loans: true,
+  newBooks: true,
   reminderEnabled: true,
   reminderFrequency: 'weekday',
   reminderWeekday: 1,
   reminderMonthday: 1,
 };
 
-type Alert = 'newRequests' | 'loans';
+type Alert = 'newRequests' | 'loans' | 'newBooks';
 
 /** True when the librarian in this row gets the alert, or has no settings. */
 export const wants = (alert: Alert) =>

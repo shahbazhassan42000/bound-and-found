@@ -4,17 +4,27 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { Member, MyProfile } from '@contract';
 import { birthday } from '@/lib/dates';
+import { goToGoogle } from '@/lib/google';
 import { Saved } from './form';
+import { GoogleButton } from './google-button';
 import { MemberCard } from './member-card';
 import { GENDERS, ProfileForm } from './profile-form';
 
 interface Props {
   profile: MyProfile;
   heading: 'h1' | 'h2';
+  /** Null if the club has not set up signing in with Google. */
+  google: {
+    /** The page this is on, to come back to. */
+    path: string;
+    /** What to ask Google for. */
+    scopes: string[];
+    connected: boolean;
+  } | null;
 }
 
 /** Someone's own card, and the form that fills it in as they type. */
-export function OwnProfile({ profile: fromPage, heading }: Props) {
+export function OwnProfile({ profile: fromPage, heading, google }: Props) {
   const router = useRouter();
   const [profile, setProfile] = useState(fromPage);
   /** What they have typed so far. Null while the form is closed. */
@@ -35,6 +45,15 @@ export function OwnProfile({ profile: fromPage, heading }: Props) {
 
   const { photoUrl, tag, bio, reads, gender, birthDate, age } = profile;
   const isBare = !photoUrl && !tag && !bio && !reads;
+  const googleCouldAdd = [
+    photoUrl,
+    bio,
+    gender,
+    birthDate,
+    profile.phone,
+    profile.address,
+    profile.occupation,
+  ].includes(null);
 
   return (
     <div>
@@ -72,18 +91,35 @@ export function OwnProfile({ profile: fromPage, heading }: Props) {
               </dl>
             </div>
           )}
-          <button
-            type="button"
-            className="btn btn-outline mt-6"
-            // Back to where they were, once the form has gone.
-            autoFocus={closed !== null}
-            onClick={() => {
-              setDraft({});
-              setClosed(null);
-            }}
-          >
-            Edit my profile
-          </button>
+          <div className="mt-6 flex flex-wrap gap-4">
+            <button
+              type="button"
+              className="btn btn-solid"
+              // Back to where they were, once the form has gone.
+              autoFocus={closed !== null}
+              onClick={() => {
+                setDraft({});
+                setClosed(null);
+              }}
+            >
+              Edit my profile
+            </button>
+            {google && googleCouldAdd && (
+              <GoogleButton
+                onGo={() => goToGoogle(google.path, 'details', google.scopes)}
+              >
+                Fill it in from Google
+              </GoogleButton>
+            )}
+          </div>
+          {google && googleCouldAdd && (
+            <p className="hint">
+              Google asks what you would like to share, such as your phone
+              number or date of birth. We only add what is missing here.
+              {!google.connected &&
+                ' It also connects your Google account, so you can sign in with it.'}
+            </p>
+          )}
         </>
       )}
       <p className="mt-2">

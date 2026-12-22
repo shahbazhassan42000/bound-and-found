@@ -1,57 +1,70 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import type { CatalogueBook } from '@contract';
+import type { BookPage, CatalogueBook } from '@contract';
+import { BookSpread } from '@/components/book-spread';
 import { ConfirmButton } from '@/components/confirm-button';
-import { Cover } from '@/components/cover';
-import { days } from '@/lib/dates';
-import { read, requireReader } from '@/lib/server-api';
+import { WatchButton } from '@/components/watch-button';
+import { days, stampDate } from '@/lib/dates';
+import { read, requireSignedIn } from '@/lib/server-api';
 import { RequestForm } from './request-form';
 
 export const metadata: Metadata = { title: 'Borrow a book' };
 
-export default async function BookPage({ params }: PageProps<'/books/[id]'>) {
-  await requireReader();
+export default async function OneBookPage({
+  params,
+}: PageProps<'/books/[id]'>) {
+  await requireSignedIn();
   const { id } = await params;
-  const book = await read<CatalogueBook>(
-    `/api/books/${encodeURIComponent(id)}`,
-  );
+  const book = await read<BookPage>(`/api/books/${encodeURIComponent(id)}`);
 
   return (
     <div className="mx-auto w-full max-w-[1000px] px-6 pt-10 pb-28">
       <Link href="/books" className="link text-[17px]">
         Back to the shelves
       </Link>
-      <div className="mt-8 grid items-start gap-x-16 gap-y-12 md:grid-cols-[260px_1fr]">
-        <div className="on-shelf">
-          <Cover book={book} className="w-[210px]" />
+      <BookSpread
+        book={book}
+        facts={{
+          Owner: <bdi>{book.ownerName}</bdi>,
+          City: <bdi>{book.city.name}</bdi>,
+          'Usual loan': days(book.borrowDays),
+        }}
+      >
+        <div className="mt-10">
+          <Borrowing book={book} />
         </div>
-        <div>
-          <h1 dir="auto" className="text-[36px] leading-tight md:text-[42px]">
-            {book.title}
-          </h1>
-          {book.author && (
-            <p dir="auto" className="mt-1.5 text-[20px] text-slate">
-              {book.author}
-            </p>
-          )}
-          <dl className="mt-7 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[17px]">
-            <dt className="text-slate">Owner</dt>
-            <dd>
-              <bdi>{book.ownerName}</bdi>
-            </dd>
-            <dt className="text-slate">City</dt>
-            <dd>
-              <bdi>{book.city.name}</bdi>
-            </dd>
-            <dt className="text-slate">Usual loan</dt>
-            <dd>{days(book.borrowDays)}</dd>
-          </dl>
-          <div className="mt-10">
-            <Borrowing book={book} />
-          </div>
-        </div>
-      </div>
+        <LentBefore book={book} />
+      </BookSpread>
     </div>
+  );
+}
+
+/** The slip from inside the cover, with a line for each time it went out. */
+function LentBefore({ book: { timesLent, outings } }: { book: BookPage }) {
+  const older = timesLent - outings.length;
+  return (
+    <section className="mt-14 border-t border-mist pt-8 text-[17px]">
+      <h2 className="text-[24px]">Who had it before</h2>
+      {timesLent === 0 ? (
+        <p className="mt-2 text-slate">Nobody yet. You could be the first.</p>
+      ) : (
+        <div className="slip mt-5">
+          <p className="slip-title">
+            {timesLent === 1 ? 'Lent once' : `Lent ${timesLent} times`}
+          </p>
+          <ol className="slip-lines text-[19px]">
+            {outings.map(({ lentAt, returnedAt }) => (
+              <li key={lentAt}>
+                {returnedAt
+                  ? `${stampDate(lentAt)} to ${stampDate(returnedAt)}`
+                  : `Out since ${stampDate(lentAt)}`}
+              </li>
+            ))}
+            {older > 0 && <li>and {older} before that</li>}
+          </ol>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -81,18 +94,32 @@ function Borrowing({ book }: { book: CatalogueBook }) {
     return (
       <p className="card text-[17px]">
         You have this book now.{' '}
-        <Link href="/profile" className="link">
+        <Link href="/requests" className="link">
           See when it is due
         </Link>
       </p>
     );
   }
-  if (book.status !== 'available') {
+  if (book.status === 'lent') {
+    return (
+      <div className="card text-[17px]">
+        <p role="status">
+          Another reader has this book at the moment.{' '}
+          {book.watching
+            ? 'We will email you as soon as it is back on the shelf. It goes to whoever asks for it first.'
+            : 'You can ask for it once it is back on the shelf, and we can email you when it is.'}
+        </p>
+        <div className="mt-4">
+          <WatchButton bookId={book.id} watching={book.watching} />
+        </div>
+      </div>
+    );
+  }
+  if (book.status === 'requested') {
     return (
       <p className="card text-[17px]">
-        {book.status === 'lent'
-          ? 'Another reader has this book at the moment. You can ask for it once it is back on the shelf.'
-          : 'Another reader has asked for this book first. If they do not take it, it will be available here again.'}
+        Another reader has asked for this book first. If they do not take it, it
+        will be available here again.
       </p>
     );
   }

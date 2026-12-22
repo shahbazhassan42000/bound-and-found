@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { clubClock } from '../../src/common/dates.js';
+import { addDays, clubClock } from '../../src/common/dates.js';
 import type {
   Librarian,
   ManagedRequest,
@@ -11,15 +11,17 @@ import type {
 import {
   addBook,
   joinAsReader,
+  lendNewBook,
+  makeOverdue,
+  type Problem,
   signInAsAdmin,
   signInAsLibrarian,
   Visitor,
 } from './support.js';
 
-type Problem = { message: string; fields?: Record<string, string> };
-
 const CITY = 'Mardan';
-const thisYear = Number(clubClock(new Date()).day.slice(0, 4));
+const today = clubClock(new Date()).day;
+const thisYear = Number(today.slice(0, 4));
 
 /** The form as a browser sends it: every field, whether filled in or not. */
 function formWith(fields: Record<string, string>, photo?: Blob) {
@@ -67,7 +69,10 @@ const ON_THE_CARD = {
 const save = (who: Visitor, form: FormData) =>
   who.put<MyProfile & Problem>('/api/me/profile', form);
 
-describe('a profile', () => {
+const NO_BOOKS = { returned: 0, late: 0, overdue: 0, lateReturns: [] };
+
+// Each test has a reader of its own.
+describe.concurrent('a profile', () => {
   let librarian: Awaited<ReturnType<typeof signInAsLibrarian>>;
   beforeAll(async () => {
     librarian = await signInAsLibrarian('Kamran Card');
@@ -95,6 +100,7 @@ describe('a profile', () => {
       role: 'reader',
       cityName: CITY,
       joinedAt: expect.any(String),
+      returns: NO_BOOKS,
       ...nothing,
     });
 
@@ -129,6 +135,7 @@ describe('a profile', () => {
       name: 'Kamran Card',
       role: 'librarian',
       tag: 'Keeper of keys',
+      returns: NO_BOOKS,
     });
     const { body: after } = await admin.get<Librarian[]>(
       '/api/manage/librarians',
@@ -145,7 +152,11 @@ describe('a profile', () => {
     const path = `/api/manage/members/${own.id}`;
 
     const { gender, birthDate, age, ...card } = own;
-    expect([gender, birthDate, age]).toEqual(['woman', FILLED_IN.birthDate, 30]);
+    expect([gender, birthDate, age]).toEqual([
+      'woman',
+      FILLED_IN.birthDate,
+      30,
+    ]);
     expect((await librarian.get(path)).body).toEqual(card);
 
     // Their tag goes with them to the desk.
@@ -175,6 +186,65 @@ describe('a profile', () => {
     expect((await librarian.get('/api/manage/members/nobody')).status).toBe(
       404,
     );
+  });
+
+  it('shows a reader’s late returns, by the day each book came back', async () => {
+    const reader = await joinAsReader('Rida Record', CITY);
+    const lend = (title: string) =>
+      lendNewBook(librarian, reader, {
+        title,
+        city: CITY,
+        dueOn: addDays(today, 5),
+      });
+    const [onTime, late, heardOfLate, stillOut] = await Promise.all([
+      lend('On Time'),
+      lend('Came Back Late'),
+      lend('Heard Of Late'),
+      lend('Still Out'),
+    ]);
+    await Promise.all([
+      makeOverdue(late.id, 3),
+      makeOverdue(heardOfLate.id, 6),
+      makeOverdue(stillOut.id, 1),
+    ]);
+    const giveBack = (id: number, returnedOn?: string) =>
+      librarian.post<ManagedRequest & Problem>(
+        `/api/manage/requests/${id}/return`,
+        { returnedOn },
+      );
+
+    // It cannot have come back tomorrow, or before it was lent.
+    expect((await giveBack(late.id, addDays(today, 1))).status).toBe(400);
+    expect((await giveBack(late.id, addDays(today, -14))).status).toBe(400);
+    expect((await giveBack(late.id, 'last week')).body.fields).toEqual({
+      returnedOn: 'Choose the day it came back',
+    });
+
+    expect((await giveBack(onTime.id)).status).toBe(200);
+    expect((await giveBack(late.id, addDays(today, -1))).status).toBe(200);
+    // The librarian only heard today of a book that was back on its last day.
+    const heard = await giveBack(heardOfLate.id, addDays(today, -6));
+    expect(heard.status).toBe(200);
+    expect(clubClock(new Date(heard.body.returnedAt!)).day).toBe(
+      addDays(today, -6),
+    );
+
+    const { body: own } = await reader.get<MyProfile>('/api/me/profile');
+    expect(own.returns).toEqual({
+      returned: 3,
+      late: 1,
+      overdue: 1,
+      lateReturns: [
+        {
+          requestId: late.id,
+          title: 'Came Back Late',
+          returnedAt: expect.any(String),
+          daysLate: 2,
+        },
+      ],
+    });
+    const card = await librarian.get<Member>(`/api/manage/members/${own.id}`);
+    expect(card.body.returns).toEqual(own.returns);
   });
 
   it('says which field is wrong, and changes nothing', async () => {
