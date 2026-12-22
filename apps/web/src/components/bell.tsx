@@ -9,6 +9,8 @@ import {
   useState,
 } from 'react';
 import type {
+  BookOffer,
+  ManagedOffer,
   ManagedRequest,
   MyRequest,
   NotificationFeed,
@@ -18,6 +20,7 @@ import { CHANGED, send } from '@/lib/client-api';
 import { ago, days, spokenDate, spokenDay } from '@/lib/dates';
 import { kindOf } from '@/lib/requests';
 import { AnswerButtons, AnswerDialog, type Answering } from './answer-dialog';
+import { DeclineOfferDialog, OfferButtons } from './answer-offer';
 import { OverdueLabel } from './date-slip';
 import { BellIcon } from './icons';
 
@@ -27,6 +30,7 @@ const A_MINUTE = 60_000;
 export function Bell({ atDesk }: { atDesk: boolean }) {
   const [feed, setFeed] = useState<NotificationFeed | null>(null);
   const [answering, setAnswering] = useState<Answering | null>(null);
+  const [declining, setDeclining] = useState<ManagedOffer | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const unread = feed?.unread ?? 0;
 
@@ -98,13 +102,16 @@ export function Bell({ atDesk }: { atDesk: boolean }) {
           </Link>
         </div>
 
-        {feed && [feed.managed, feed.mine, feed.back].every(isEmpty) && (
-          <p className="mt-4 text-[17px] text-slate">
-            {atDesk
-              ? 'Nothing is waiting for an answer.'
-              : 'Nothing yet. Ask for a book and the answer will appear here.'}
-          </p>
-        )}
+        {feed &&
+          [feed.managed, feed.offered, feed.mine, feed.back, feed.offers].every(
+            isEmpty,
+          ) && (
+            <p className="mt-4 text-[17px] text-slate">
+              {atDesk
+                ? 'Nothing is waiting for an answer.'
+                : 'Nothing yet. Ask for a book and the answer will appear here.'}
+            </p>
+          )}
         <ul className="mt-2 divide-y divide-mist">
           {feed?.managed.map((request) => (
             <li key={request.id} className="flex flex-col gap-3 py-4">
@@ -118,9 +125,27 @@ export function Bell({ atDesk }: { atDesk: boolean }) {
               />
             </li>
           ))}
+          {feed?.offered.map((offer) => (
+            <li key={`offer-${offer.id}`} className="flex flex-col gap-3 py-4">
+              <WantsToLend offer={offer} />
+              <OfferButtons
+                offer={offer}
+                onOpen={close}
+                onDecline={(next) => {
+                  close();
+                  setDeclining(next);
+                }}
+              />
+            </li>
+          ))}
           {feed?.back.map((watched) => (
             <News key={`back-${watched.book.id}`} unread={watched.unread}>
               <Back watched={watched} onOpen={close} />
+            </News>
+          ))}
+          {feed?.offers.map((offer) => (
+            <News key={`offer-${offer.id}`} unread={offer.unread}>
+              <Offered offer={offer} onOpen={close} />
             </News>
           ))}
           {feed?.mine.map((request) => (
@@ -132,6 +157,10 @@ export function Bell({ atDesk }: { atDesk: boolean }) {
       </div>
 
       <AnswerDialog answering={answering} onClose={() => setAnswering(null)} />
+      <DeclineOfferDialog
+        offer={declining}
+        onClose={() => setDeclining(null)}
+      />
     </>
   );
 }
@@ -207,6 +236,63 @@ function SaysBack({ request }: { request: ManagedRequest }) {
         Told us {ago(givenBack.saidAt)}, due {dueAt && spokenDate(dueAt)}
       </p>
     </div>
+  );
+}
+
+function WantsToLend({ offer }: { offer: ManagedOffer }) {
+  return (
+    <div>
+      <p className="text-[17px] leading-snug">
+        <bdi>{offer.reader.name}</bdi> would like to lend{' '}
+        <bdi className="text-burgundy">{offer.title}</bdi> to readers in{' '}
+        <bdi>{offer.city}</bdi>
+      </p>
+      <p className="mt-1 text-[15px] text-slate">
+        Offered {ago(offer.offeredAt)}
+      </p>
+    </div>
+  );
+}
+
+/** A book of their own they offered, and what came of it. */
+function Offered({ offer, onOpen }: { offer: BookOffer; onOpen: () => void }) {
+  const title = <bdi className="text-burgundy">{offer.title}</bdi>;
+  const { book } = offer;
+  return (
+    <>
+      <p className="text-[17px] leading-snug">
+        {offer.status === 'pending' && (
+          <>You offered to lend {title}. A librarian will answer soon.</>
+        )}
+        {offer.status === 'listed' && (
+          <>
+            {title} is on the shelf. Thank you for lending it.{' '}
+            {book && !book.removed && (
+              <Link
+                href={`/books/${book.id}`}
+                className="link"
+                onClick={onOpen}
+              >
+                See it
+              </Link>
+            )}
+          </>
+        )}
+        {offer.status === 'declined' && (
+          <>
+            We could not put {title} on the shelf.{' '}
+            {offer.librarianNote && (
+              <Link href="/requests#offers" className="link" onClick={onOpen}>
+                See why
+              </Link>
+            )}
+          </>
+        )}
+      </p>
+      <p className="mt-1 text-[15px] text-slate">
+        {ago(offer.answeredAt ?? offer.offeredAt)}
+      </p>
+    </>
   );
 }
 

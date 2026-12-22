@@ -31,7 +31,7 @@ export default async function OneBookPage({
         }}
       >
         <div className="mt-10">
-          <Borrowing book={book} />
+          {book.yours ? <Yours book={book} /> : <Borrowing book={book} />}
         </div>
         <LentBefore book={book} />
       </BookSpread>
@@ -65,6 +65,17 @@ function LentBefore({ book: { timesLent, outings } }: { book: BookPage }) {
         </div>
       )}
     </section>
+  );
+}
+
+/** They offered it to the club, so it is not for them to borrow. */
+function Yours({ book }: { book: BookPage }) {
+  return (
+    <p className="card text-[17px]">
+      This is your book. Thank you for lending it. Readers in{' '}
+      <bdi>{book.city.name}</bdi> can ask to borrow it, and whoever borrows it
+      brings it back to you.
+    </p>
   );
 }
 

@@ -18,6 +18,8 @@ import {
   idParam,
   type ManageQuery,
   manageQuery,
+  type NewBookForm,
+  newBookForm,
   type ShelfForm,
   shelfForm,
 } from './books.schema.js';
@@ -42,7 +44,7 @@ export class ManageBooksController {
   @PictureUpload('cover')
   add(
     @CurrentUser() librarian: SessionUser,
-    @Body({ schema: bookForm }) form: BookForm,
+    @Body({ schema: newBookForm }) form: NewBookForm,
     @UploadedFile() cover?: Express.Multer.File,
   ) {
     return this.books.add(librarian, form, cover?.buffer);

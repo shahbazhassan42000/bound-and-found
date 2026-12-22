@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
-import type { ManagedRequest, Page } from '@contract';
+import type { ManagedOffer, ManagedRequest, Page } from '@contract';
 import { AnswerRequest } from '@/components/answer-dialog';
+import { AnswerOffer } from '@/components/answer-offer';
 import { Cover } from '@/components/cover';
 import { OverdueLabel } from '@/components/date-slip';
 import { Pager, pageOf } from '@/components/pager';
@@ -21,27 +22,31 @@ const PER_PAGE = 200;
 /**
  * Every unanswered request, by book, with whoever asked first at the top. Some
  * are for more time with a book the reader already has, and some are readers
- * saying they gave a book back.
+ * saying they gave a book back. Below them, books readers would like to lend.
  */
 export default async function RequestsPage({
   searchParams,
 }: PageProps<'/manage/requests'>) {
   const page = pageOf(single((await searchParams).page));
-  const { items, total } = await read<Page<ManagedRequest>>(
-    withQuery('/api/manage/requests', { view: 'pending', page }),
-  );
+  const [{ items, total }, offers] = await Promise.all([
+    read<Page<ManagedRequest>>(
+      withQuery('/api/manage/requests', { view: 'pending', page }),
+    ),
+    read<ManagedOffer[]>('/api/manage/offers'),
+  ]);
   const queues = [...Map.groupBy(items, ({ book }) => book.id).values()];
+  const waiting = total + offers.length;
 
   return (
     <>
       <h1 className="text-[34px]">
-        {total === 0
+        {waiting === 0
           ? 'Nothing to answer'
-          : total === 1
+          : waiting === 1
             ? '1 request to answer'
-            : `${total} requests to answer`}
+            : `${waiting} requests to answer`}
       </h1>
-      {total === 0 && (
+      {waiting === 0 && (
         <p className="mt-3 text-[17px] text-slate">
           Every reader has had a reply. New requests appear here, and by email
           if you have alerts on.
@@ -58,7 +63,55 @@ export default async function RequestsPage({
         perPage={PER_PAGE}
         hrefFor={(next) => withQuery('/manage/requests', { page: next })}
       />
+      {offers.length > 0 && (
+        <section id="offers" className="mt-14 scroll-mt-8">
+          <h2 className="text-[26px]">Books readers would like to lend</h2>
+          <p className="mt-2 text-[17px] text-slate">
+            Put one on the shelf with the usual book form, filled in from the
+            offer. We email the reader either way.
+          </p>
+          <ul className="mt-6 flex flex-col gap-6">
+            {offers.map((offer) => (
+              <Offer key={offer.id} offer={offer} />
+            ))}
+          </ul>
+        </section>
+      )}
     </>
+  );
+}
+
+function Offer({ offer }: { offer: ManagedOffer }) {
+  return (
+    <li className="card grid items-start gap-x-7 gap-y-5 sm:grid-cols-[92px_1fr]">
+      <Cover book={{ ...offer, coverUrl: null }} className="w-[92px]" />
+      <div className="text-[17px]">
+        <h3 dir="auto" className="text-[23px] leading-snug">
+          {offer.title}
+        </h3>
+        {offer.author && (
+          <p dir="auto" className="text-slate">
+            {offer.author}
+          </p>
+        )}
+        <p className="mt-3">
+          <ReaderContact reader={offer.reader} />
+        </p>
+        <p className="text-slate">
+          Offered {ago(offer.offeredAt)}, to lend in <bdi>{offer.city}</bdi> for{' '}
+          {days(offer.borrowDays)}
+        </p>
+        {offer.contact && (
+          <p className="text-slate">
+            Borrowers can reach them at <bdi>{offer.contact}</bdi>
+          </p>
+        )}
+        <ReaderNote note={offer.readerNote} />
+        <div className="mt-4">
+          <AnswerOffer offer={offer} />
+        </div>
+      </div>
+    </li>
   );
 }
 

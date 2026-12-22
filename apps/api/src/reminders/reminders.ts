@@ -11,6 +11,7 @@ import type { Database } from '../database/client.js';
 import {
   alertSettings,
   book,
+  bookOffer,
   borrowRequest,
   location,
   user,
@@ -197,34 +198,62 @@ async function followUpLoans({ db, now, deliver }: Step) {
 /* ------------------------------------------------------------------ */
 
 async function chaseUnanswered({ db, now, deliver }: Step) {
-  const unanswered = await db
-    .select({
-      title: book.title,
-      readerName: user.name,
-      status: borrowRequest.status,
-      said: saidBack.status,
+  const [unanswered, offers] = await Promise.all([
+    db
+      .select({
+        title: book.title,
+        readerName: user.name,
+        status: borrowRequest.status,
+        said: saidBack.status,
+        askedAt,
+      })
+      .from(borrowRequest)
+      .innerJoin(book, eq(book.id, borrowRequest.bookId))
+      .innerJoin(user, eq(user.id, borrowRequest.readerId))
+      .leftJoin(moreTime, isLastAsked)
+      .leftJoin(saidBack, isLastSaid)
+      .where(needsAnswer)
+      .orderBy(...longestWaitFirst),
+    // Books readers would like to lend wait for an answer too.
+    db
+      .select({
+        title: bookOffer.title,
+        readerName: user.name,
+        askedAt: bookOffer.createdAt,
+      })
+      .from(bookOffer)
+      .innerJoin(user, eq(user.id, bookOffer.readerId))
+      .where(eq(bookOffer.status, 'pending'))
+      .orderBy(asc(bookOffer.createdAt), asc(bookOffer.id)),
+  ]);
+  const waitingFor = (askedAt: Date) =>
+    Math.floor((now.getTime() - askedAt.getTime()) / DAY_MS);
+  const waiting = [
+    ...unanswered.map(({ title, readerName, status, said, askedAt }) => ({
       askedAt,
-    })
-    .from(borrowRequest)
-    .innerJoin(book, eq(book.id, borrowRequest.bookId))
-    .innerJoin(user, eq(user.id, borrowRequest.readerId))
-    .leftJoin(moreTime, isLastAsked)
-    .leftJoin(saidBack, isLastSaid)
-    .where(needsAnswer)
-    .orderBy(...longestWaitFirst);
-  const waiting = unanswered.map(
-    ({ title, readerName, status, said, askedAt }): WaitingRequest => ({
       title,
       readerName,
       kind:
         status === 'pending'
-          ? 'book'
+          ? ('book' as const)
           : said === 'pending'
-            ? 'given-back'
-            : 'more-time',
-      waitingDays: Math.floor((now.getTime() - askedAt.getTime()) / DAY_MS),
-    }),
-  );
+            ? ('given-back' as const)
+            : ('more-time' as const),
+    })),
+    ...offers.map(({ askedAt, title, readerName }) => ({
+      askedAt,
+      title,
+      readerName,
+      kind: 'offer' as const,
+    })),
+  ]
+    // Whoever has waited longest is at the top. The sort keeps each list's
+    // own order where two were asked at the same moment.
+    .sort((a, b) => a.askedAt.getTime() - b.askedAt.getTime())
+    .map(({ askedAt, ...request }): WaitingRequest => ({
+      ...request,
+      waitingDays: waitingFor(askedAt),
+    }));
   const overADay = waiting.filter(({ waitingDays }) => waitingDays >= 1);
   const { day: today, hour } = clubClock(now);
 

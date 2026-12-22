@@ -69,6 +69,12 @@ export default async function BooksPage({ searchParams }: PageProps<'/books'>) {
       ) : (
         <Nothing city={me.city.name} q={q} filtered={Boolean(q || status)} />
       )}
+      <p className="mt-16 text-center text-[17px]">
+        Have a book you could lend to readers here?{' '}
+        <Link href="/books/offer" className="link">
+          Offer it to the club
+        </Link>
+      </p>
     </div>
   );
 }
@@ -142,8 +148,9 @@ function Nothing({
         </Link>
       ) : (
         <p className="mt-4 text-[17px] text-slate">
-          A librarian will add the first one. If you live near another city, you
-          can change yours at the top of the page.
+          A librarian will add the first one, or you can offer one of yours. If
+          you live near another city, you can change yours at the top of the
+          page.
         </p>
       )}
     </div>

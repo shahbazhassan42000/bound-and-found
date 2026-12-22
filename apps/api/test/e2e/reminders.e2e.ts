@@ -3,7 +3,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
 import { addDays, clubClock, weekdayOf } from '../../src/common/dates.js';
-import type { AlertSettings, MyRequest } from '../../src/contract.js';
+import type {
+  AlertSettings,
+  BookOffer,
+  MyRequest,
+} from '../../src/contract.js';
 import { TYPESCRIPT } from './setup.js';
 import {
   addBook,
@@ -257,5 +261,27 @@ describe('email alerts and reminders', () => {
     expect(
       (await sent(nadia.email, 'waiting more than a day')).at(-1)!.text,
     ).not.toContain('Gone Back');
+  });
+
+  it('chase an offer of a book until a librarian answers it', async () => {
+    await settings({ dailyUnanswered: true });
+    const subject = 'waiting more than a day';
+    const lender = await joinAsReader('Lending Reader', CITY);
+    const { body } = await lender.post<BookOffer>('/api/offers', {
+      title: 'Offered Book',
+      city: CITY,
+    });
+    const later = addDays(monday, 50);
+    await runJobAt([later, 10]);
+    const before = await sent(nadia.email, subject);
+    expect(before.at(-1)!.text).toMatch(
+      /Offered Book, offered by Lending Reader, waiting \d+ days/,
+    );
+
+    await nadia.post(`/api/manage/offers/${body.id}/decline`, {});
+    await runJobAt([addDays(later, 1), 10]);
+    const after = await sent(nadia.email, subject);
+    expect(after).toHaveLength(before.length + 1);
+    expect(after.at(-1)!.text).not.toContain('Offered Book');
   });
 });

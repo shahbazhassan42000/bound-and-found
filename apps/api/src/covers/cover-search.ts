@@ -31,6 +31,19 @@ interface GoogleBooksResult {
 const words = (value: string) =>
   value.toLocaleLowerCase('en').match(/[\p{L}\p{N}]+/gu) ?? [];
 
+/**
+ * Google Books lists a thumbnail 128 pixels wide, some with a page curl drawn
+ * on a corner. Without the curl, and asking for a width, Google sends the
+ * largest picture it has up to that width. (Its zoom levels are no good for
+ * this: past 1, some books get an "image not available" picture instead.)
+ */
+export function googleCover(thumbnail: string, width: number): string {
+  const url = new URL(thumbnail.replace(/^http:/, 'https:'));
+  url.searchParams.delete('edge');
+  url.searchParams.set('fife', `w${width}`);
+  return url.href;
+}
+
 /** 1 when the titles use the same words, falling as they drift apart. */
 export function titleMatch(wanted: string, found: string): number {
   const a = new Set(words(wanted));
@@ -141,18 +154,16 @@ export class CoverSearch {
       `https://www.googleapis.com/books/v1/volumes?${query}`,
     );
     return items.flatMap(({ id, volumeInfo }) => {
-      const image = volumeInfo.imageLinks?.thumbnail?.replace(
-        /^http:/,
-        'https:',
-      );
+      const image = volumeInfo.imageLinks?.thumbnail;
       return image
         ? {
             id: `google-${id}`,
             source: 'Google Books' as const,
             title: volumeInfo.title,
             author: volumeInfo.authors?.[0] ?? null,
-            thumbnailUrl: image,
-            imageUrl: image,
+            thumbnailUrl: googleCover(image, 300),
+            // Covers are kept at up to 640 pixels wide. See PictureStorage.
+            imageUrl: googleCover(image, 800),
           }
         : [];
     });

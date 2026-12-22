@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { emailMatchesDomain } from '../../src/auth/email-domain.js';
-import { titleMatch } from '../../src/covers/cover-search.js';
+import { googleCover, titleMatch } from '../../src/covers/cover-search.js';
 import { isCoverHost } from '../../src/covers/remote-cover.js';
 import { citySlug, tidyCityName } from '../../src/locations/city-name.js';
 import {
+  bookOffered,
   dailyUnanswered,
   givenBackNotYet,
   givenBackSaid,
   newRequest,
+  offerDeclined,
+  offerListed,
+  scheduledReminder,
 } from '../../src/mail/templates.js';
 
 describe('city names', () => {
@@ -59,6 +63,17 @@ describe('covers from other sites', () => {
     const loose = titleMatch('Peer-e-Kamil', 'Kamil the detective');
     expect(exact).toBe(1);
     expect(exact).toBeGreaterThan(loose);
+  });
+
+  it('asks Google Books for a large cover without the page curl', () => {
+    const cover = googleCover(
+      'http://books.google.com/books/content?id=MOPMDwAAQBAJ&printsec=frontcover&img=1&zoom=1&edge=curl&source=gbs_api',
+      800,
+    );
+    expect(cover).toBe(
+      'https://books.google.com/books/content?id=MOPMDwAAQBAJ&printsec=frontcover&img=1&zoom=1&source=gbs_api&fife=w800',
+    );
+    expect(isCoverHost(new URL(cover))).toBe(true);
   });
 });
 
@@ -143,5 +158,95 @@ describe('emails about a book the reader says is back', () => {
     expect(email.text).toContain(
       '- Confirm Basti is back from Sana, told us today',
     );
+  });
+});
+
+describe('emails about a book a reader offers to lend', () => {
+  const reader = { name: 'Hina Lender', email: 'hina@example.com' };
+  const offer = {
+    title: 'Aangan',
+    author: 'Khadija Mastur',
+    city: 'Multan',
+    contact: null,
+    borrowDays: 21,
+    readerNote: 'Spine is a little loose\r\nBcc: everyone@example.com',
+  };
+
+  it('asks the librarians to answer, with what the reader told us', () => {
+    const email = bookOffered({ offer, reader });
+    expect(email.subject).toBe('Hina Lender would like to lend Aangan');
+    expect(email.text).toContain('Book: Aangan by Khadija Mastur');
+    expect(email.text).toContain('City: Multan');
+    expect(email.text).toContain('Lend it for: 21 days');
+    expect(email.text).toContain('Reader: Hina Lender, hina@example.com');
+    expect(email.text).not.toContain('Contact:');
+    expect(email.text).toContain('Spine is a little loose');
+    expect(email.text).toContain('/manage/requests#offers');
+    expect(email.subject).not.toMatch(/[\r\n]/);
+  });
+
+  it('thanks the reader once the book is on the shelf', () => {
+    const email = offerListed({
+      book: {
+        id: 42,
+        title: 'Aangan',
+        author: null,
+        cityName: 'Multan',
+        borrowDays: 21,
+      },
+      reader,
+      librarianName: 'Nadia Listing',
+    });
+    expect(email.subject).toBe('Aangan is on the shelf');
+    expect(email.text).toContain('Thank you, Hina');
+    expect(email.text).toContain(
+      'Nadia Listing has put Aangan on the shelf in Multan',
+    );
+    expect(email.text).toContain('for up to 21 days at a time');
+    expect(email.text).toContain('/books/42');
+  });
+
+  it('tells the reader when it cannot go on the shelf, in the librarian’s words', () => {
+    const email = offerDeclined({
+      offer,
+      reader,
+      librarianNote: 'We have two copies already',
+      librarianName: 'Bilal',
+    });
+    expect(email.subject).toBe('About the book you offered, Aangan');
+    expect(email.text).toContain('We cannot put Aangan on the shelf');
+    expect(email.text).toContain(
+      'Thank you for offering Aangan by Khadija Mastur, Hina.',
+    );
+    expect(email.text).toContain('Bilal wrote: "We have two copies already"');
+    expect(email.text).toContain('/requests');
+  });
+
+  it('lists an offer among the things to answer', () => {
+    const waiting = [
+      {
+        title: 'Aangan',
+        readerName: 'Hina',
+        kind: 'offer' as const,
+        waitingDays: 3,
+      },
+      {
+        title: 'Udaas Naslain',
+        readerName: 'Sana',
+        kind: 'offer' as const,
+        waitingDays: 0,
+      },
+    ];
+    const reminder = scheduledReminder({ name: 'Nadia' }, waiting);
+    expect(reminder.subject).toBe('Your reminder: 2 requests to answer');
+    expect(reminder.text).toContain(
+      '- Aangan, offered by Hina, waiting 3 days',
+    );
+    expect(reminder.text).toContain(
+      '- Udaas Naslain, offered by Sana, offered today',
+    );
+    expect(
+      dailyUnanswered({ name: 'Nadia' }, waiting.slice(0, 1)).text,
+    ).toContain('- Aangan, offered by Hina, waiting 3 days');
   });
 });

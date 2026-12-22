@@ -16,7 +16,11 @@ export default async function DeskLayout({
         kind="chips"
         label="Requests"
         items={[
-          { href: '/manage/requests', label: 'To answer', count: counts.pending },
+          {
+            href: '/manage/requests',
+            label: 'To answer',
+            count: counts.pending + counts.offers,
+          },
           {
             href: '/manage/loans',
             label: 'On loan',

@@ -12,6 +12,7 @@ import type {
 import type { Database } from '../database/client.js';
 import { InjectDatabase } from '../database/database.module.js';
 import {
+  bookOffer,
   bookWatch,
   borrowRequest,
   givenBack,
@@ -221,9 +222,13 @@ export class RequestsService {
         overdue: is(
           sql`${borrowRequest.status} = 'lent' and ${borrowRequest.dueAt} < now()`,
         ),
+        offers: sql<number>`(
+          select count(*)::int from ${bookOffer}
+          where ${bookOffer.status} = 'pending'
+        )`,
       })
       .from(borrowRequest);
-    return counts ?? { pending: 0, lent: 0, overdue: 0 };
+    return counts ?? { pending: 0, lent: 0, overdue: 0, offers: 0 };
   }
 
   /**

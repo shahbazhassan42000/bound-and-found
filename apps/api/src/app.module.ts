@@ -10,6 +10,7 @@ import { LibrariansModule } from './librarians/librarians.module.js';
 import { LocationsModule } from './locations/locations.module.js';
 import { MailModule } from './mail/mail.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { OffersModule } from './offers/offers.module.js';
 import { PicturesModule } from './pictures/pictures.module.js';
 import { ProfilesModule } from './profiles/profiles.module.js';
 import { ReadersModule } from './readers/readers.module.js';
@@ -31,6 +32,7 @@ import { WatchesModule } from './watches/watches.module.js';
     BooksModule,
     RequestsModule,
     WatchesModule,
+    OffersModule,
     NotificationsModule,
     AlertsModule,
     ReadersModule,

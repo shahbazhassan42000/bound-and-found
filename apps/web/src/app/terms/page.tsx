@@ -75,6 +75,12 @@ export default function TermsOfService() {
           Every book belongs to its owner, not to the club. Use an owner’s
           contact details only to arrange collecting and returning their book.
         </p>
+        <p>
+          You can offer a book of your own for the club to lend. Offer only
+          books that are yours to lend. A librarian decides whether to put it on
+          the shelf. It stays yours while it is lent, and once it is back with
+          you, you can ask a librarian to take it off the shelves.
+        </p>
       </Part>
 
       <Part id="good-member" title="Being a good member">

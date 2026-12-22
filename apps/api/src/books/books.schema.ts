@@ -36,6 +36,17 @@ export const bookForm = z.object({
 });
 export type BookForm = z.infer<typeof bookForm>;
 
+export const idParam = z.coerce.number().int().positive().max(2_147_483_647);
+
+/** Adding a book can put a reader's offer of it on the shelf. */
+export const newBookForm = bookForm.extend({
+  offerId: z
+    .union([z.literal(''), idParam])
+    .optional()
+    .transform((value) => value || undefined),
+});
+export type NewBookForm = z.infer<typeof newBookForm>;
+
 const status = z.enum(['available', 'requested', 'lent']);
 
 export const catalogueQuery = z.object({
@@ -53,5 +64,3 @@ export type ManageQuery = z.infer<typeof manageQuery>;
 
 export const shelfForm = z.object({ hidden: z.boolean() });
 export type ShelfForm = z.infer<typeof shelfForm>;
-
-export const idParam = z.coerce.number().int().positive().max(2_147_483_647);

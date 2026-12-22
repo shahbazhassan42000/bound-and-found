@@ -1,11 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, gt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { SessionUser } from '../common/access.js';
 import type { NotificationFeed } from '../contract.js';
 import type { Database } from '../database/client.js';
 import { InjectDatabase } from '../database/database.module.js';
-import { borrowRequest, user } from '../database/schema.js';
+import { bookOffer, borrowRequest, user } from '../database/schema.js';
+import {
+  isWaitingOffer,
+  oldestFirst,
+  selectManagedOffers,
+  selectOffers,
+  toManagedOffer,
+  toOffer,
+} from '../offers/offer-rows.js';
 import {
   isLastAsked,
   isLastSaid,
@@ -21,6 +29,8 @@ import {
 import { watchedBooks } from '../watches/watched-books.js';
 
 const SHOWN = 12;
+/** How long an answer to a reader's offer stays in their bell. */
+const OFFER_NEWS_DAYS = 30;
 
 export const feedQuery = z.object({ as: z.literal('reader').optional() });
 export type FeedQuery = z.infer<typeof feedQuery>;
@@ -43,16 +53,28 @@ export class NotificationsService {
       : this.forLibrarian();
   }
 
-  /** Requests nobody has answered. Any librarian can clear them. */
+  /** Requests and offers nobody has answered. Any librarian can clear them. */
   private async forLibrarian(): Promise<NotificationFeed> {
-    const [rows, unread] = await Promise.all([
+    const [rows, unanswered, offers, offered] = await Promise.all([
       selectManaged(this.db)
         .where(needsAnswer)
         .orderBy(...longestWaitFirst)
         .limit(SHOWN),
       this.db.$count(borrowRequest, needsAnswer),
+      selectManagedOffers(this.db)
+        .where(isWaitingOffer)
+        .orderBy(...oldestFirst)
+        .limit(SHOWN),
+      this.db.$count(bookOffer, isWaitingOffer),
     ]);
-    return { unread, managed: rows.map(toManagedRequest), mine: [], back: [] };
+    return {
+      unread: unanswered + offered,
+      managed: rows.map(toManagedRequest),
+      offered: offers.map(toManagedOffer),
+      mine: [],
+      back: [],
+      offers: [],
+    };
   }
 
   /**
@@ -96,7 +118,9 @@ export class NotificationsService {
       eq(borrowRequest.readerId, reader.id),
       ne(borrowRequest.status, 'cancelled'),
     );
-    const [rows, news, watched] = await Promise.all([
+    // Offers they are waiting to hear about, and answers from the last month.
+    const since = new Date(Date.now() - OFFER_NEWS_DAYS * 24 * 60 * 60 * 1000);
+    const [rows, news, watched, offers] = await Promise.all([
       selectMine(this.db)
         .where(mine)
         .orderBy(sql`${latest} desc`)
@@ -108,19 +132,41 @@ export class NotificationsService {
         .leftJoin(saidBack, isLastSaid)
         .where(and(mine, isNews)),
       watchedBooks(this.db, reader),
+      selectOffers(this.db)
+        .where(
+          and(
+            eq(bookOffer.readerId, reader.id),
+            or(isWaitingOffer, gt(bookOffer.respondedAt, since)),
+          ),
+        )
+        .orderBy(
+          sql`coalesce(${bookOffer.respondedAt}, ${bookOffer.createdAt}) desc`,
+        )
+        .limit(SHOWN),
     ]);
     const unread = new Set(news.map(({ id }) => id));
     const back = watched.flatMap(({ book, toldAt }) =>
       toldAt ? [{ book, toldAt, unread: new Date(toldAt) > seenAt }] : [],
     );
+    // An answer is news. Their own offer is not.
+    const answers = offers.map((row) => ({
+      ...toOffer(row),
+      unread: row.respondedAt !== null && row.respondedAt > seenAt,
+    }));
+    const isUnread = (item: { unread: boolean }) => item.unread;
     return {
-      unread: unread.size + back.filter((news) => news.unread).length,
+      unread:
+        unread.size +
+        back.filter(isUnread).length +
+        answers.filter(isUnread).length,
       managed: [],
+      offered: [],
       mine: rows.map((row) => ({
         ...toMyRequest(row),
         unread: unread.has(row.id),
       })),
       back,
+      offers: answers,
     };
   }
 

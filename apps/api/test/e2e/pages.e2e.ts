@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
 import { addDays, clubClock } from '../../src/common/dates.js';
-import type { ManagedBook, MyRequest } from '../../src/contract.js';
+import type { BookOffer, ManagedBook, MyRequest } from '../../src/contract.js';
 import {
   addBook,
   joinAsReader,
@@ -551,6 +551,97 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
     expect((await open(reader, '/requests')).words).toMatch(
       /Earlier requests .*Udaas Naslain .*Returned on \d+ \w+ \d{4}\. Thank you/,
     );
+  });
+
+  it('let a reader offer a book of their own, and a librarian shelve it', async () => {
+    const reader = await joinAsReader('Laila Lender', CITY);
+    const form = await open(reader, '/books/offer');
+    expect(form.response.status).toBe(200);
+    expect(form.words).toContain('Lend a book of yours');
+    expect(form.words).toContain(
+      'Once it is on the shelf, readers in its city will see your name as its owner.',
+    );
+    expect(form.html).toMatch(/name="city"[^>]*value="Bahawalpur"/);
+    const signedOut = await endsUpAt(new Visitor(), '/books/offer');
+    expect(signedOut).toBe('/sign-in?next=%2Fbooks%2Foffer');
+
+    const offered = async (title: string) =>
+      (
+        await reader.post<BookOffer>('/api/offers', {
+          title,
+          city: CITY,
+          borrowDays: '14',
+          note: 'Signed by the author',
+        })
+      ).body;
+    const [kept, sent] = await Promise.all([
+      offered('Mirat-ul-Uroos'),
+      offered('Ibn-ul-Waqt'),
+    ]);
+    const asked = await open(reader, '/requests');
+    expect(asked.words).toMatch(
+      /Books you offered .*Mirat-ul-Uroos You offered it just now, to lend in Bahawalpur\. A librarian will answer soon\. Take back this offer/,
+    );
+
+    // The desk shows it below the requests, with the way to answer it.
+    const desk = await open(librarian, '/manage/requests');
+    expect(desk.words).toMatch(
+      /Books readers would like to lend .*Mirat-ul-Uroos Laila Lender .*Offered just now, to lend in Bahawalpur for 14 days “Signed by the author” Put it on the shelf Decline/,
+    );
+    expect(desk.html).toContain(`href="/manage/books/new?offer=${kept.id}"`);
+
+    // The book form starts from the offer.
+    const shelving = await open(
+      librarian,
+      `/manage/books/new?offer=${kept.id}`,
+    );
+    expect(shelving.words).toMatch(
+      /Back to the requests Put Mirat-ul-Uroos on the shelf Offered just now by Laila Lender/,
+    );
+    expect(shelving.html).toMatch(/name="title"[^>]*value="Mirat-ul-Uroos"/);
+    expect(shelving.html).toMatch(/name="ownerName"[^>]*value="Laila Lender"/);
+    expect(shelving.html).toMatch(/name="borrowDays"[^>]*value="14"/);
+    expect(shelving.html).toMatch(
+      new RegExp(`type="hidden" name="offerId" value="${kept.id}"`),
+    );
+    expect(shelving.words).toContain('Put it on the shelf');
+    expect(shelving.words).not.toContain('Add this book');
+
+    const shelved = await addBook(librarian, {
+      title: 'Mirat-ul-Uroos',
+      ownerName: 'Laila Lender',
+      city: CITY,
+      offerId: String(kept.id),
+    });
+    await librarian.post(`/api/manage/offers/${sent.id}/decline`, {
+      note: 'We have it already',
+    });
+    const [late, gone, told, theirs] = await Promise.all([
+      open(librarian, `/manage/books/new?offer=${kept.id}`),
+      open(librarian, '/manage/books/new?offer=999999'),
+      open(reader, '/requests'),
+      open(reader, `/books/${shelved.id}`),
+    ]);
+    expect(late.words).toMatch(
+      /This offer has been answered Parveen Pages put Mirat-ul-Uroos on the shelf just now\. See the book/,
+    );
+    expect(late.html).not.toContain('name="offerId"');
+    expect(gone.words).toContain('This offer has gone');
+    expect(told.words).toMatch(
+      /Mirat-ul-Uroos A librarian put it on the shelf on \d+ \w+ \d{4}\. Thank you for lending it\. See its page/,
+    );
+    expect(told.html).toContain(`href="/books/${shelved.id}"`);
+    expect(told.words).toMatch(
+      /Ibn-ul-Waqt A librarian could not put it on the shelf \(\d+ \w+ \d{4}\)\. The librarian wrote We have it already/,
+    );
+    expect(theirs.words).toContain(
+      'This is your book. Thank you for lending it. Readers in Bahawalpur can ask to borrow it',
+    );
+    expect(theirs.words).not.toContain('Ask for this book');
+    // Anyone else sees it as a book they can borrow.
+    const other = await open(first, `/books/${shelved.id}`);
+    expect(other.words).toContain('Ask for this book');
+    expect(other.words).not.toContain('This is your book');
   });
 
   it('tell a reader when a book they are waiting for is back', async () => {

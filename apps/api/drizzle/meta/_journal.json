@@ -36,6 +36,13 @@
       "when": 1797923060921,
       "tag": "0004_reader_gives_back",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797927838543,
+      "tag": "0005_reader_offers",
+      "breakpoints": true
     }
   ]
 }

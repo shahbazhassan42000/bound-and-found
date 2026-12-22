@@ -32,6 +32,7 @@ import type { Database } from '../database/client.js';
 import { InjectDatabase } from '../database/database.module.js';
 import {
   book,
+  bookOffer,
   bookWatch,
   borrowRequest,
   location,
@@ -39,7 +40,13 @@ import {
 } from '../database/schema.js';
 import { LocationsService } from '../locations/locations.service.js';
 import { Mailer } from '../mail/mailer.js';
-import { bookBack, newBook, requestDeclined } from '../mail/templates.js';
+import {
+  bookBack,
+  newBook,
+  offerListed,
+  requestDeclined,
+} from '../mail/templates.js';
+import { lockOffer } from '../offers/offer-rows.js';
 import { PictureStorage, pictureUrl } from '../pictures/picture-storage.js';
 import {
   claimWatchers,
@@ -47,7 +54,12 @@ import {
   lockBook,
   notOnTheirShelves,
 } from '../requests/book-queue.js';
-import type { BookForm, CatalogueQuery, ManageQuery } from './books.schema.js';
+import type {
+  BookForm,
+  CatalogueQuery,
+  ManageQuery,
+  NewBookForm,
+} from './books.schema.js';
 
 const PAGE_SIZE = 24;
 const OUTINGS_LISTED = 5;
@@ -117,11 +129,16 @@ export class BooksService {
       reader.locationId !== null
         ? and(isNull(book.hiddenAt), eq(book.locationId, reader.locationId))
         : undefined;
+    // Whoever offered a book can see it, in whichever city it is.
+    const isTheirs = sql<boolean>`exists (
+      select 1 from ${bookOffer} offer
+      where offer.book_id = ${book.id} and offer.reader_id = ${reader.id}
+    )`;
     const [row] = await this.catalogueRows(reader.id).where(
       and(
         eq(book.id, id),
         isNull(book.removedAt),
-        or(isOnTheirShelves, isNotNull(mine.id)),
+        or(isOnTheirShelves, isNotNull(mine.id), isTheirs),
       ),
     );
     if (!row) throw notOnTheirShelves();
@@ -130,7 +147,7 @@ export class BooksService {
       eq(borrowRequest.bookId, id),
       inArray(borrowRequest.status, ['lent', 'returned']),
     );
-    const [outings, timesLent] = await Promise.all([
+    const [outings, timesLent, offered] = await Promise.all([
       this.db
         .select({
           lentAt: borrowRequest.respondedAt,
@@ -141,9 +158,14 @@ export class BooksService {
         .orderBy(desc(borrowRequest.respondedAt), desc(borrowRequest.id))
         .limit(OUTINGS_LISTED),
       this.db.$count(borrowRequest, wasLent),
+      this.db.$count(
+        bookOffer,
+        and(eq(bookOffer.bookId, id), eq(bookOffer.readerId, reader.id)),
+      ),
     ]);
     return {
       ...toCatalogueBook(row),
+      yours: offered > 0,
       timesLent,
       outings: outings.map(({ lentAt, returnedAt }) => ({
         lentAt: lentAt!.toISOString(),
@@ -253,26 +275,61 @@ export class BooksService {
       .$dynamic();
   }
 
+  /**
+   * With an offerId, the book is a reader's offer of their own, and it goes on
+   * the shelf once. Another librarian answering it first gets a 409.
+   */
   async add(
     librarian: SessionUser,
-    form: BookForm,
+    form: NewBookForm,
     upload?: Buffer,
   ): Promise<ManagedBook> {
+    const { offerId } = form;
+    // Say so before copying a cover for nothing.
+    if (offerId) await this.db.transaction((tx) => lockOffer(tx, offerId));
     const coverKey = await this.storeCover(form, upload);
     let id: number;
+    let offeredBy: { name: string; email: string } | undefined;
     try {
       const city = await this.locations.findOrCreate(form.city);
-      const [row] = await this.db
-        .insert(book)
-        .values({ ...fields(form, city.id), coverKey, addedBy: librarian.id })
-        .returning({ id: book.id });
-      id = row!.id;
+      ({ id, offeredBy } = await this.db.transaction(async (tx) => {
+        const offer = offerId ? await lockOffer(tx, offerId) : undefined;
+        const [row] = await tx
+          .insert(book)
+          .values({ ...fields(form, city.id), coverKey, addedBy: librarian.id })
+          .returning({ id: book.id });
+        const id = row!.id;
+        if (offer) {
+          await tx
+            .update(bookOffer)
+            .set({
+              status: 'listed',
+              bookId: id,
+              respondedAt: new Date(),
+              respondedBy: librarian.id,
+            })
+            .where(eq(bookOffer.id, offer.id));
+        }
+        return { id, offeredBy: offer?.reader };
+      }));
     } catch (error) {
       if (coverKey) await this.pictures.remove(coverKey);
       throw error;
     }
 
     const added = await this.managedBook(id);
+    if (offeredBy) {
+      this.mailer.sendLater([
+        {
+          to: offeredBy.email,
+          email: offerListed({
+            book: { ...added, cityName: added.city.name },
+            reader: offeredBy,
+            librarianName: librarian.name,
+          }),
+        },
+      ]);
+    }
     const email = newBook({
       book: { ...added, cityName: added.city.name },
       librarian,

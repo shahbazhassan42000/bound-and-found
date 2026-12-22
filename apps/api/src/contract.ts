@@ -14,6 +14,9 @@ export type MoreTimeStatus = 'pending' | 'granted' | 'declined';
 
 export type GivenBackStatus = 'pending' | 'confirmed' | 'declined';
 
+/** `listed` offers are books on the shelf now. */
+export type OfferStatus = 'pending' | 'listed' | 'declined';
+
 export type ReminderFrequency = 'weekly' | 'weekend' | 'weekday' | 'monthday';
 
 export type Gender = 'woman' | 'man' | 'non_binary' | 'other';
@@ -122,6 +125,8 @@ export interface CatalogueBook {
 
 /** One book's own page, with when it was out before. Never with whom. */
 export interface BookPage extends CatalogueBook {
+  /** The reader offered it to the club: it is their own book. */
+  yours: boolean;
   timesLent: number;
   /** The last few times, newest first. */
   outings: Outing[];
@@ -342,6 +347,35 @@ export interface PastRequest extends Omit<ManagedRequest, 'reader'> {
   reader: ManagedRequest['reader'] | null;
 }
 
+/**
+ * A reader asking for a book of their own to be lent through the club. A
+ * librarian puts it on the shelf or declines it.
+ */
+export interface BookOffer {
+  id: number;
+  status: OfferStatus;
+  title: string;
+  author: string | null;
+  /** The city the book is in, as the reader wrote it. */
+  city: string;
+  /** How a borrower can reach them, if they said. */
+  contact: string | null;
+  borrowDays: number;
+  readerNote: string | null;
+  offeredAt: string;
+  answeredAt: string | null;
+  librarianNote: string | null;
+  /** The book it became, once it is on the shelf. */
+  book: { id: number; coverUrl: string | null; removed: boolean } | null;
+}
+
+/** An offer on the librarians' side. */
+export interface ManagedOffer extends BookOffer {
+  reader: ManagedRequest['reader'];
+  /** Who answered it. Null while it waits, or if they have left since. */
+  answeredByName: string | null;
+}
+
 export interface RequestCounts {
   /**
    * Requests for a book or for more time with one, and books readers say are
@@ -350,16 +384,22 @@ export interface RequestCounts {
   pending: number;
   lent: number;
   overdue: number;
+  /** Books readers have offered to lend, without an answer. */
+  offers: number;
 }
 
 export interface NotificationFeed {
   unread: number;
   /** At the desk: requests waiting for an answer, longest wait first. */
   managed: ManagedRequest[];
+  /** At the desk: books readers would like to lend, longest wait first. */
+  offered: ManagedOffer[];
   /** For a reader: their open requests and recent answers, newest first. */
   mine: (MyRequest & { unread: boolean })[];
   /** Books they asked to hear about that are back on the shelf. */
   back: (WatchedBook & { unread: boolean })[];
+  /** Books of their own they offered, waiting or recently answered. */
+  offers: (BookOffer & { unread: boolean })[];
 }
 
 /** A librarian's own choices. Everything is on to begin with. */

@@ -65,6 +65,12 @@ back, and "Not back yet" tells the reader why. Until a librarian answers, the
 reader can undo it, and no reminders are sent about that book. Marking the book
 as returned also answers it.
 
+A reader can also offer a book of their own to lend, from the shelves or from My
+requests. The offer waits on the librarians' requests page and in their bell. Any
+librarian can put it on the shelf through the usual book form, filled in from the
+offer, or decline it with a note. Two librarians answering at once cannot list it
+twice. The reader can take an offer back until it is answered.
+
 ## Email
 
 Set `SMTP_USER` and `SMTP_PASS`. For Gmail, `SMTP_PASS` is an
@@ -91,6 +97,8 @@ all of them at once, under Settings, then Email alerts. Readers always get their
 | More time is given or declined    | The reader                                   |
 | A reader says a book is back      | Every librarian                              |
 | A librarian says it is not back   | The reader                                   |
+| A reader offers a book to lend    | Every librarian                              |
+| Their book is listed or declined  | The reader                                   |
 | A book on loan comes back         | The readers who asked to be told, once       |
 | Nobody has answered for 24 hours  | Every librarian, once a day                  |
 | Mondays, or a day they pick       | Each librarian, if anything is still waiting |

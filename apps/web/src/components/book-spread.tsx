@@ -19,7 +19,8 @@ interface Props {
  */
 export const BookSpread = ({ book, facts, children }: Props) => (
   <div className="mt-8 grid items-start gap-x-16 gap-y-12 md:grid-cols-[260px_1fr]">
-    <div className="on-shelf">
+    {/* Beside the words, the shelf stops at the cover's column. */}
+    <div className="on-shelf md:after:inset-x-0">
       <MagnifiedCover book={book} className="w-[210px]" />
     </div>
     <div>

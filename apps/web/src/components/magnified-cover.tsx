@@ -5,15 +5,13 @@ import { Cover } from './cover';
 
 /** The view beside the cover is this much bigger than the cover. */
 const VIEW = 1.6;
-/** Enlarge at least this much, or it is hardly worth it. */
+/**
+ * Enlarge at least this much, or it is hardly worth it. A small picture is
+ * enlarged this much too: it shows bigger, if not sharper.
+ */
 const LEAST_ZOOM = 2;
 /** And at most this much, or the pixels begin to show. */
 const MOST_ZOOM = 3;
-/**
- * A picture saved hardly bigger than it is shown has nothing more to show, so
- * it is not enlarged at all.
- */
-const LEAST_DETAIL = 1.25;
 /** Between the cover and the view, and between the view and the window's edge. */
 const GAP = 24;
 
@@ -104,8 +102,8 @@ export function MagnifiedCover({ book, className }: Props) {
     const image = picture.current;
     if (event.pointerType !== 'mouse' || !lens.current || !view.current) return;
     if (!image?.complete || !image.naturalWidth || !image.clientWidth) return;
+    // How many of the picture's pixels there are to each one on the screen.
     const detail = image.naturalWidth / image.clientWidth;
-    if (detail < LEAST_DETAIL) return;
     const box = image.getBoundingClientRect();
     const room = document.documentElement.clientWidth - box.right - 2 * GAP;
     const beside = room >= box.width * VIEW;

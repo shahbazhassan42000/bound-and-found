@@ -562,6 +562,84 @@ export const givenBackNotYet = (input: {
   });
 
 /* ---------------------------------------------------------------- */
+/* A reader's own books                                              */
+/* ---------------------------------------------------------------- */
+
+interface OfferFacts {
+  title: string;
+  author: string | null;
+  city: string;
+  contact: string | null;
+  borrowDays: number;
+  readerNote: string | null;
+}
+
+/** To librarians, when a reader offers to lend a book of their own. */
+export const bookOffered = (input: { offer: OfferFacts; reader: Person }) =>
+  compose({
+    kind: 'book-offered',
+    subject: `${input.reader.name} would like to lend ${input.offer.title}`,
+    heading: `${input.reader.name} would like to lend a book`,
+    body: [
+      'They have offered a book of their own to the club. Put it on the shelf, or tell them why not.',
+    ],
+    facts: [
+      ['Book', bookLine(input.offer)],
+      ['City', input.offer.city],
+      ['Lend it for', days(input.offer.borrowDays)],
+      ...(input.offer.contact
+        ? ([['Contact', input.offer.contact]] satisfies [string, string][])
+        : []),
+      ['Reader', `${input.reader.name}, ${input.reader.email}`],
+    ],
+    quote: input.offer.readerNote
+      ? { from: input.reader.name, text: input.offer.readerNote }
+      : undefined,
+    action: { label: 'Answer this offer', path: '/manage/requests#offers' },
+    alert: true,
+  });
+
+/** To the reader, once a librarian has put their book on the shelf. */
+export const offerListed = (input: {
+  book: Pick<BookFacts, 'title' | 'author' | 'cityName'> & {
+    id: number;
+    borrowDays: number;
+  };
+  reader: Person;
+  librarianName: string;
+}) =>
+  compose({
+    kind: 'offer-listed',
+    subject: `${input.book.title} is on the shelf`,
+    heading: `Thank you, ${firstName(input.reader.name)}`,
+    body: [
+      `${input.librarianName} has put ${bookLine(input.book)} on the shelf in ${input.book.cityName}. Readers there can now ask to borrow it, for up to ${days(input.book.borrowDays)} at a time.`,
+      'When a librarian lends it, the borrower is given the contact details on the book, so they can arrange to collect it from you.',
+    ],
+    action: { label: 'See your book', path: `/books/${input.book.id}` },
+  });
+
+/** To the reader, when a librarian cannot take their book. */
+export const offerDeclined = (input: {
+  offer: Pick<OfferFacts, 'title' | 'author'>;
+  reader: Person;
+  librarianNote: string | null;
+  librarianName: string;
+}) =>
+  compose({
+    kind: 'offer-declined',
+    subject: `About the book you offered, ${input.offer.title}`,
+    heading: `We cannot put ${input.offer.title} on the shelf`,
+    body: [
+      `Thank you for offering ${bookLine(input.offer)}, ${firstName(input.reader.name)}. A librarian could not add it to the shelves this time.`,
+    ],
+    quote: input.librarianNote
+      ? { from: input.librarianName, text: input.librarianNote }
+      : undefined,
+    action: YOUR_BOOKS,
+  });
+
+/* ---------------------------------------------------------------- */
 /* Follow-ups                                                        */
 /* ---------------------------------------------------------------- */
 
@@ -650,12 +728,20 @@ export interface WaitingRequest {
   title: string;
   readerName: string;
   /**
-   * What they are waiting for: the book, more time with a book they have, or a
-   * librarian to confirm that a book they gave back is back.
+   * What they are waiting for: the book, more time with a book they have, a
+   * librarian to confirm that a book they gave back is back, or an answer to
+   * their offer of a book of their own.
    */
-  kind: 'book' | 'more-time' | 'given-back';
+  kind: 'book' | 'more-time' | 'given-back' | 'offer';
   waitingDays: number;
 }
+
+const SAID_TODAY = {
+  book: 'asked today',
+  'more-time': 'asked today',
+  'given-back': 'told us today',
+  offer: 'offered today',
+};
 
 const waitingLine = ({
   title,
@@ -668,12 +754,9 @@ const waitingLine = ({
       book: `${title}, for ${readerName}`,
       'more-time': `More time with ${title}, for ${readerName}`,
       'given-back': `Confirm ${title} is back from ${readerName}`,
+      offer: `${title}, offered by ${readerName}`,
     }[kind],
-    waitingDays < 1
-      ? kind === 'given-back'
-        ? 'told us today'
-        : 'asked today'
-      : `waiting ${days(waitingDays)}`,
+    waitingDays < 1 ? SAID_TODAY[kind] : `waiting ${days(waitingDays)}`,
   ].join(', ');
 
 const LISTED = 20;

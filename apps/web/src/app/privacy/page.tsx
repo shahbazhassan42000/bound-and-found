@@ -65,6 +65,12 @@ export default function PrivacyPolicy() {
             <strong>Book owners:</strong> when a librarian adds a book, they add
             its owner’s name and city, and may add a way to reach the owner.
           </li>
+          <li>
+            <strong>Books you offer to lend:</strong> the title and author, the
+            city the book is in, how long it can be borrowed for, how a borrower
+            can reach you if you say, your note to the librarians, and what a
+            librarian answered.
+          </li>
         </Points>
       </Part>
 
@@ -135,6 +141,11 @@ export default function PrivacyPolicy() {
           <li>
             <strong>A book owner’s</strong> contact details are shown only to
             the reader who has their book, so they can collect and return it.
+          </li>
+          <li>
+            <strong>When you offer a book</strong>, librarians see your offer.
+            Once it is on the shelf, readers in its city see your name as its
+            owner. How to reach you is shown only to the reader who borrows it.
           </li>
         </Points>
       </Part>

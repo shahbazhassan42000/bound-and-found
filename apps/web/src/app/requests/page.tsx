@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import type { MyRequest, WatchedBook } from '@contract';
+import type { BookOffer, MyRequest, WatchedBook } from '@contract';
 import { AskForMoreTime } from '@/components/ask-for-more-time';
 import { ConfirmButton } from '@/components/confirm-button';
 import { Cover } from '@/components/cover';
@@ -13,12 +13,16 @@ import { read, requireSignedIn } from '@/lib/server-api';
 
 export const metadata: Metadata = { title: 'My requests' };
 
-/** Every book someone has asked for: now, waiting, and before. */
+/**
+ * Every book someone has asked for: now, waiting, and before. And books of
+ * their own they offered to lend.
+ */
 export default async function MyRequestsPage() {
   await requireSignedIn('/requests');
-  const [requests, watched] = await Promise.all([
+  const [requests, watched, offers] = await Promise.all([
     read<MyRequest[]>('/api/requests'),
     read<WatchedBook[]>('/api/watches'),
+    read<BookOffer[]>('/api/offers'),
   ]);
   const loans = requests
     .filter(({ status }) => status === 'lent')
@@ -32,7 +36,7 @@ export default async function MyRequestsPage() {
     <div className="mx-auto w-full max-w-[860px] px-6 pt-11 pb-28">
       <h1 className="text-[34px]">My requests</h1>
 
-      {requests.length + watched.length === 0 && (
+      {requests.length + watched.length + offers.length === 0 && (
         <div className="mt-16 text-center">
           <p className="text-[22px]">You have not asked for a book yet</p>
           <Link href="/books" className="btn btn-solid mt-6">
@@ -65,6 +69,14 @@ export default async function MyRequestsPage() {
         </Section>
       )}
 
+      {offers.length > 0 && (
+        <Section id="offers" title="Books you offered">
+          {offers.map((offer) => (
+            <Offered key={offer.id} offer={offer} />
+          ))}
+        </Section>
+      )}
+
       {earlier.length > 0 && (
         <Section title="Earlier requests">
           {earlier.map((request) => (
@@ -72,22 +84,91 @@ export default async function MyRequestsPage() {
           ))}
         </Section>
       )}
+
+      <p className="mt-16 text-[17px]">
+        Have a book you could lend to other readers?{' '}
+        <Link href="/books/offer" className="link">
+          Offer it to the club
+        </Link>
+      </p>
     </div>
   );
 }
 
 const Section = ({
+  id,
   title,
   children,
 }: {
+  id?: string;
   title: string;
   children: ReactNode;
 }) => (
-  <section className="mt-12">
+  <section id={id} className="mt-12 scroll-mt-8">
     <h2 className="text-[26px]">{title}</h2>
     <ul className="mt-5 flex flex-col gap-5">{children}</ul>
   </section>
 );
+
+/** A book of their own they offered, and what a librarian made of it. */
+function Offered({ offer }: { offer: BookOffer }) {
+  const { book, answeredAt } = offer;
+  return (
+    <li className="card grid grid-cols-[60px_1fr] items-start gap-x-6 text-[17px]">
+      <Cover
+        book={{ ...offer, coverUrl: book?.coverUrl ?? null }}
+        className="w-[60px]"
+      />
+      <div>
+        <BookName book={offer} />
+        {offer.status === 'pending' && (
+          <>
+            <p className="mt-2">
+              You offered it {ago(offer.offeredAt)}, to lend in{' '}
+              <bdi>{offer.city}</bdi>. A librarian will answer soon.
+            </p>
+            <div className="mt-3">
+              <ConfirmButton
+                label="Take back this offer"
+                question="Take back your offer?"
+                yes="Take it back"
+                no="Keep it"
+                method="DELETE"
+                path={`/api/offers/${offer.id}`}
+              >
+                The librarians will no longer see it. You can offer it again
+                later.
+              </ConfirmButton>
+            </div>
+          </>
+        )}
+        {offer.status === 'listed' && (
+          <p className="mt-2">
+            A librarian put it on the shelf
+            {answeredAt && ` on ${fullDate(answeredAt)}`}. Thank you for lending
+            it.{' '}
+            {book && !book.removed ? (
+              <Link href={`/books/${book.id}`} className="link">
+                See its page
+              </Link>
+            ) : (
+              'It is no longer on the shelves.'
+            )}
+          </p>
+        )}
+        {offer.status === 'declined' && (
+          <>
+            <p className="mt-2 text-slate">
+              A librarian could not put it on the shelf
+              {answeredAt && ` (${fullDate(answeredAt)})`}.
+            </p>
+            <LibrarianNote note={offer.librarianNote} />
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
 
 function Loan({ request }: { request: MyRequest }) {
   const { book, givenBack } = request;

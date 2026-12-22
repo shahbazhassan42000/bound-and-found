@@ -23,6 +23,14 @@ export async function read<T>(path: string): Promise<T> {
   throw new Error(`The API answered ${response.status} to ${path}`);
 }
 
+/** The same, for something that may have gone: null in place of a 404 page. */
+export async function readIfThere<T>(path: string): Promise<T | null> {
+  const response = await ask(path);
+  if (response.status === 404) return null;
+  if (response.ok) return (await response.json()) as T;
+  return read<T>(path);
+}
+
 /** Who is looking, or null. Asked once, however many components want to know. */
 export const getMe = cache(async (): Promise<Me | null> => {
   const signedIn = (await cookies())

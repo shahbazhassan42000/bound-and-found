@@ -40,6 +40,12 @@ export const givenBackStatus = pgEnum('given_back_status', [
   'confirmed',
   'declined',
 ]);
+export const offerStatus = pgEnum('book_offer_status', [
+  'pending',
+  // A librarian put it on the shelf.
+  'listed',
+  'declined',
+]);
 export const reminderFrequency = pgEnum('reminder_frequency', [
   'weekly',
   'weekend',
@@ -357,6 +363,48 @@ export const bookWatch = pgTable(
 );
 
 /**
+ * A reader asking for a book of their own to be lent through the club. Any
+ * librarian can put it on the shelf, through the usual book form, or decline
+ * it. The reader can take it back until then.
+ */
+export const bookOffer = pgTable(
+  'book_offer',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    readerId: text('reader_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    author: text('author'),
+    // As they typed it. A librarian settles on the city when listing it.
+    city: text('city').notNull(),
+    // How a borrower can reach them, if they said.
+    contact: text('contact'),
+    borrowDays: smallint('borrow_days').notNull().default(30),
+    readerNote: text('reader_note'),
+    status: offerStatus('status').notNull().default('pending'),
+    createdAt: at('created_at').notNull().defaultNow(),
+    respondedAt: at('responded_at'),
+    respondedBy: text('responded_by').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    librarianNote: text('librarian_note'),
+    // The book it became. Books are never deleted, only marked removed.
+    bookId: integer('book_id').references(() => book.id),
+  },
+  (table) => [
+    index('book_offer_reader_idx').on(table.readerId, table.createdAt),
+    index('book_offer_pending_idx')
+      .on(table.createdAt)
+      .where(sql`${table.status} = 'pending'`),
+    check(
+      'book_offer_borrow_days_check',
+      sql`${table.borrowDays} between 1 and 365`,
+    ),
+  ],
+);
+
+/**
  * Which emails a librarian wants. They are all on until someone turns them off,
  * so no row means the defaults below. Readers have no settings: they always get
  * the emails about their own books.
@@ -406,3 +454,4 @@ export type UserRow = typeof user.$inferSelect;
 export type BookRow = typeof book.$inferSelect;
 export type BorrowRequestRow = typeof borrowRequest.$inferSelect;
 export type AlertSettingsRow = typeof alertSettings.$inferSelect;
+export type BookOfferRow = typeof bookOffer.$inferSelect;
