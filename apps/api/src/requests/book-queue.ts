@@ -6,6 +6,7 @@ import {
   book,
   bookWatch,
   borrowRequest,
+  givenBack,
   location,
   user,
 } from '../database/schema.js';
@@ -51,6 +52,37 @@ export async function findRequest(tx: Transaction, id: number) {
     .innerJoin(user, eq(user.id, borrowRequest.readerId))
     .where(eq(borrowRequest.id, id));
   return found;
+}
+
+/**
+ * A loan as it stands, which nobody else can change until this is done. With a
+ * reader, it has to be theirs.
+ */
+export async function lockLoan(tx: Transaction, id: number, readerId?: string) {
+  const found = await findRequest(tx, id);
+  if (!found || (readerId && found.readerId !== readerId)) {
+    throw noSuchRequest();
+  }
+  const book = await lockBook(tx, found.bookId);
+  const loan = await findRequest(tx, id);
+  if (loan?.status !== 'lent' || !loan.dueAt) {
+    throw new ConflictException('This book is not out on loan');
+  }
+  return { book, reader: loan.reader, dueAt: loan.dueAt, lentAt: loan.lentAt };
+}
+
+/** Whether the reader says it is back, and is waiting for a librarian. */
+export async function saysItIsBack(
+  tx: Transaction,
+  requestId: number,
+): Promise<boolean> {
+  const [said] = await tx
+    .select({ id: givenBack.id })
+    .from(givenBack)
+    .where(
+      and(eq(givenBack.requestId, requestId), eq(givenBack.status, 'pending')),
+    );
+  return said !== undefined;
 }
 
 /** What a reader hears of a book that is elsewhere, or hidden. */

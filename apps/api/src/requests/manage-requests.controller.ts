@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { idParam } from '../books/books.schema.js';
 import { CurrentUser, type SessionUser, StaffOnly } from '../common/access.js';
+import { GivenBackService } from './given-back.service.js';
 import { MoreTimeService } from './more-time.service.js';
 import {
   type DeclineForm,
@@ -28,6 +29,7 @@ export class ManageRequestsController {
   constructor(
     private readonly requests: RequestsService,
     private readonly moreTime: MoreTimeService,
+    private readonly givenBack: GivenBackService,
   ) {}
 
   @Get()
@@ -63,10 +65,11 @@ export class ManageRequestsController {
   @Post(':id/return')
   @HttpCode(200)
   markReturned(
+    @CurrentUser() librarian: SessionUser,
     @Param('id', { schema: idParam }) id: number,
     @Body({ schema: returnForm }) form: ReturnForm,
   ) {
-    return this.requests.markReturned(id, form);
+    return this.requests.markReturned(librarian, id, form);
   }
 
   @Post(':id/more-time/accept')
@@ -87,5 +90,28 @@ export class ManageRequestsController {
     @Body({ schema: declineForm }) form: DeclineForm,
   ) {
     return this.moreTime.decline(librarian, id, form);
+  }
+
+  /** The reader said they gave it back, and it is. */
+  @Post(':id/given-back/accept')
+  @HttpCode(200)
+  confirmGivenBack(
+    @CurrentUser() librarian: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: returnForm }) form: ReturnForm,
+  ) {
+    return this.requests.markReturned(librarian, id, form, {
+      answering: true,
+    });
+  }
+
+  @Post(':id/given-back/decline')
+  @HttpCode(200)
+  declineGivenBack(
+    @CurrentUser() librarian: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: declineForm }) form: DeclineForm,
+  ) {
+    return this.givenBack.decline(librarian, id, form);
   }
 }

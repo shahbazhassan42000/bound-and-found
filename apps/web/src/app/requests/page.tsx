@@ -6,8 +6,9 @@ import { AskForMoreTime } from '@/components/ask-for-more-time';
 import { ConfirmButton } from '@/components/confirm-button';
 import { Cover } from '@/components/cover';
 import { DateSlip, OverdueLabel } from '@/components/date-slip';
+import { GiveBack } from '@/components/give-back';
 import { WatchButton } from '@/components/watch-button';
-import { ago, days, fullDate, spokenDate } from '@/lib/dates';
+import { ago, days, fullDate, spokenDate, spokenDay } from '@/lib/dates';
 import { read, requireSignedIn } from '@/lib/server-api';
 
 export const metadata: Metadata = { title: 'My requests' };
@@ -89,12 +90,15 @@ const Section = ({
 );
 
 function Loan({ request }: { request: MyRequest }) {
-  const { book } = request;
+  const { book, givenBack } = request;
+  // Once they say it is back, it is not for them to chase any more.
+  const saidBack = givenBack?.status === 'pending';
+  const overdue = request.overdue && !saidBack;
   return (
     <li className="card grid items-center gap-x-7 gap-y-6 sm:grid-cols-[92px_1fr_auto]">
       <Cover book={book} className="w-[92px]" />
       <div className="text-[17px]">
-        {request.overdue && <OverdueLabel />}
+        {overdue && <OverdueLabel />}
         <BookName book={book} />
         <p className="mt-3">
           It belongs to <bdi>{book.ownerName}</bdi> in{' '}
@@ -106,22 +110,80 @@ function Loan({ request }: { request: MyRequest }) {
             </>
           )}
         </p>
-        {request.overdue && request.dueAt && (
+        {overdue && request.dueAt && (
           <p className="mt-2">
             It was due on {spokenDate(request.dueAt)}. Please return it now.
           </p>
         )}
         <LibrarianNote note={request.librarianNote} />
-        <MoreTime request={request} />
+        {saidBack ? (
+          <SaidBack request={request} />
+        ) : (
+          <>
+            <NotBackYet request={request} />
+            <MoreTime request={request} />
+            <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
+              <GiveBack request={request} />
+              {request.moreTime?.status !== 'pending' && (
+                <AskForMoreTime request={request} />
+              )}
+            </div>
+          </>
+        )}
       </div>
-      {request.dueAt && (
-        <DateSlip dueAt={request.dueAt} overdue={request.overdue} />
-      )}
+      {request.dueAt && <DateSlip dueAt={request.dueAt} overdue={overdue} />}
     </li>
   );
 }
 
-/** What came of asking to keep it longer, and a way to ask again. */
+/** They said it is back, and a librarian has not checked yet. */
+function SaidBack({ request }: { request: MyRequest }) {
+  const { givenBack, book } = request;
+  if (!givenBack) return null;
+  return (
+    <div className="mt-4">
+      <p>
+        You told us {ago(givenBack.saidAt)} that you gave it back on{' '}
+        {spokenDay(givenBack.on)}. A librarian will check with{' '}
+        <bdi>{book.ownerName}</bdi> soon.
+      </p>
+      <div className="mt-3">
+        <ConfirmButton
+          label="Undo this"
+          question="Undo telling us it is back?"
+          yes="Undo it"
+          no="Keep it"
+          method="POST"
+          path={`/api/requests/${request.id}/given-back/cancel`}
+        >
+          It stays on loan to you.{' '}
+          {request.overdue
+            ? 'It is overdue, so please return it now.'
+            : request.dueAt &&
+              `It is due back on ${spokenDate(request.dueAt)}.`}
+        </ConfirmButton>
+      </div>
+    </div>
+  );
+}
+
+/** A librarian could not confirm the last time they said it was back. */
+function NotBackYet({ request }: { request: MyRequest }) {
+  const { givenBack, book } = request;
+  if (givenBack?.status !== 'declined' || !givenBack.answeredAt) return null;
+  return (
+    <div className="mt-4">
+      <p>
+        You told us you gave it back on {spokenDay(givenBack.on)}, but{' '}
+        {ago(givenBack.answeredAt)} a librarian could not confirm that{' '}
+        <bdi>{book.ownerName}</bdi> has it. Once they do, tell us again.
+      </p>
+      <LibrarianNote note={givenBack.librarianNote} />
+    </div>
+  );
+}
+
+/** What came of asking to keep it longer. */
 function MoreTime({ request }: { request: MyRequest }) {
   const { moreTime } = request;
   if (moreTime?.status === 'pending') {
@@ -150,19 +212,15 @@ function MoreTime({ request }: { request: MyRequest }) {
       </div>
     );
   }
+  if (!moreTime?.answeredAt) return null;
   return (
     <div className="mt-4">
-      {moreTime?.answeredAt && (
-        <div className="mb-3">
-          <p>
-            {moreTime.status === 'granted'
-              ? `You were given more time ${ago(moreTime.answeredAt)}.`
-              : `You asked for more time, and we had to say no ${ago(moreTime.answeredAt)}.`}
-          </p>
-          <LibrarianNote note={moreTime.librarianNote} />
-        </div>
-      )}
-      <AskForMoreTime request={request} />
+      <p>
+        {moreTime.status === 'granted'
+          ? `You were given more time ${ago(moreTime.answeredAt)}.`
+          : `You asked for more time, and we had to say no ${ago(moreTime.answeredAt)}.`}
+      </p>
+      <LibrarianNote note={moreTime.librarianNote} />
     </div>
   );
 }

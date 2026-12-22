@@ -220,4 +220,42 @@ describe('email alerts and reminders', () => {
       (await sent(nadia.email, 'waiting more than a day')).at(-1)!.text,
     ).not.toContain('Slow Read');
   });
+
+  it('wait while a reader says a book is back, and start again if it is not', async () => {
+    await settings({ dailyUnanswered: true });
+    const { reader, request } = await ask('Gone Back', 'Returning Reader');
+    const dueOn = addDays(monday, 45);
+    await lend(request, dueOn);
+    const said = await reader.post(`/api/requests/${request.id}/given-back`, {
+      returnedOn: today,
+    });
+    expect(said.status).toBe(201);
+
+    // Nobody is chased about it until a librarian has checked.
+    await runJobAt([addDays(dueOn, -3), 10], [addDays(dueOn, 1), 10]);
+    expect(await sent(reader.email, 'Gone Back is due back on')).toHaveLength(
+      0,
+    );
+    expect(await sent(reader.email, 'Overdue')).toHaveLength(0);
+    expect(await sent(nadia.email, 'Gone Back is due back')).toHaveLength(0);
+    expect(await sent(nadia.email, 'Overdue: Gone Back')).toHaveLength(0);
+    expect(
+      (await sent(nadia.email, 'waiting more than a day')).at(-1)!.text,
+    ).toMatch(
+      /Confirm Gone Back is back from Returning Reader, waiting \d+ days/,
+    );
+
+    await nadia.post(`/api/manage/requests/${request.id}/given-back/decline`, {
+      note: 'Sara has not seen it',
+    });
+    await email(reader.email, 'Gone Back is not back yet');
+    await runJobAt([addDays(dueOn, 2), 10]);
+    const late = await sent(reader.email, 'Overdue: please return Gone Back');
+    expect(late).toHaveLength(1);
+    expect(late[0]!.text).toContain('2 days ago');
+    expect(late[0]!.text).toContain('If you have given it back already');
+    expect(
+      (await sent(nadia.email, 'waiting more than a day')).at(-1)!.text,
+    ).not.toContain('Gone Back');
+  });
 });

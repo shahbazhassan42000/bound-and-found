@@ -35,6 +35,11 @@ export const extensionStatus = pgEnum('extension_status', [
   'granted',
   'declined',
 ]);
+export const givenBackStatus = pgEnum('given_back_status', [
+  'pending',
+  'confirmed',
+  'declined',
+]);
 export const reminderFrequency = pgEnum('reminder_frequency', [
   'weekly',
   'weekend',
@@ -297,6 +302,36 @@ export const loanExtension = pgTable(
     index('loan_extension_request_idx').on(table.requestId, table.id),
     // One question at a time.
     uniqueIndex('loan_extension_one_pending_idx')
+      .on(table.requestId)
+      .where(sql`${table.status} = 'pending'`),
+  ],
+);
+
+/**
+ * A reader saying they have given a book back to its owner. It stays with
+ * them until a librarian confirms it, or says it is not back yet.
+ */
+export const givenBack = pgTable(
+  'given_back',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    requestId: integer('request_id')
+      .notNull()
+      .references(() => borrowRequest.id, { onDelete: 'cascade' }),
+    status: givenBackStatus('status').notNull().default('pending'),
+    // The day they say it went back. The librarian can settle on another.
+    backOn: date('back_on').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+    respondedAt: at('responded_at'),
+    respondedBy: text('responded_by').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    librarianNote: text('librarian_note'),
+  },
+  (table) => [
+    index('given_back_request_idx').on(table.requestId, table.id),
+    // One at a time.
+    uniqueIndex('given_back_one_pending_idx')
       .on(table.requestId)
       .where(sql`${table.status} = 'pending'`),
   ],

@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lt, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, lt, not, or, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
   EVERYTHING_ON,
@@ -24,13 +24,17 @@ import {
   overdueLibrarian,
   overdueReader,
   scheduledReminder,
+  type WaitingRequest,
 } from '../mail/templates.js';
 import {
   askedAt,
   isLastAsked,
+  isLastSaid,
   longestWaitFirst,
   moreTime,
   needsAnswer,
+  saidBack,
+  saysBack,
 } from '../requests/request-rows.js';
 import { followUpFor, isReminderDay } from './when.js';
 
@@ -104,6 +108,7 @@ async function followUpLoans({ db, now, deliver }: Step) {
         until: moreTime.until,
         answeredAt: moreTime.respondedAt,
       },
+      notBackAt: saidBack.respondedAt,
       reader: { name: user.name, email: user.email },
       approver: {
         email: approver.email,
@@ -126,29 +131,34 @@ async function followUpLoans({ db, now, deliver }: Step) {
     .leftJoin(approver, eq(approver.id, borrowRequest.respondedBy))
     .leftJoin(alertSettings, eq(alertSettings.userId, approver.id))
     .leftJoin(moreTime, isLastAsked)
+    .leftJoin(saidBack, isLastSaid)
     .where(
       and(
         eq(borrowRequest.status, 'lent'),
         lt(borrowRequest.dueAt, new Date(now.getTime() + 5 * DAY_MS)),
+        // The reader says it is back. Wait for a librarian to check.
+        not(saysBack),
       ),
     )
     .orderBy(asc(borrowRequest.dueAt));
 
   let admins: string[] | undefined;
   for (const loan of loans) {
-    const { id, dueAt, lentAt, moreTime, reader, approver, book } = loan;
+    const { id, dueAt, lentAt, moreTime, notBackAt, reader, approver, book } =
+      loan;
     if (!dueAt) continue;
     const dueDay = clubClock(dueAt).day;
     const followUp = followUpFor(dueDay, today);
     if (!followUp) continue;
 
     // A short loan starts inside the "due soon" window. The email that lent
-    // the book, or answered about more time, already gave the date, so give it
-    // a day.
-    const lastToldAt = moreTime?.answeredAt ?? lentAt;
+    // the book, or answered about more time or about giving it back, already
+    // gave the date, so give it a day.
+    const toldAt = [lentAt, moreTime?.answeredAt, notBackAt].flatMap((at) =>
+      at ? [at.getTime()] : [],
+    );
     const justTold =
-      lastToldAt !== null &&
-      now.getTime() - lastToldAt.getTime() < ABOUT_A_DAY_MS;
+      toldAt.length > 0 && now.getTime() - Math.max(...toldAt) < ABOUT_A_DAY_MS;
     if (followUp.kind === 'due-soon' && justTold) continue;
 
     // Whoever lent the book follows it up. If they have left, the admins do.
@@ -182,7 +192,8 @@ async function followUpLoans({ db, now, deliver }: Step) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Requests nobody has answered, for a book or for more time           */
+/* Requests nobody has answered: for a book, for more time, or to check */
+/* that a book is back                                                 */
 /* ------------------------------------------------------------------ */
 
 async function chaseUnanswered({ db, now, deliver }: Step) {
@@ -191,20 +202,29 @@ async function chaseUnanswered({ db, now, deliver }: Step) {
       title: book.title,
       readerName: user.name,
       status: borrowRequest.status,
+      said: saidBack.status,
       askedAt,
     })
     .from(borrowRequest)
     .innerJoin(book, eq(book.id, borrowRequest.bookId))
     .innerJoin(user, eq(user.id, borrowRequest.readerId))
     .leftJoin(moreTime, isLastAsked)
+    .leftJoin(saidBack, isLastSaid)
     .where(needsAnswer)
     .orderBy(...longestWaitFirst);
-  const waiting = unanswered.map(({ title, readerName, status, askedAt }) => ({
-    title,
-    readerName,
-    forMoreTime: status === 'lent',
-    waitingDays: Math.floor((now.getTime() - askedAt.getTime()) / DAY_MS),
-  }));
+  const waiting = unanswered.map(
+    ({ title, readerName, status, said, askedAt }): WaitingRequest => ({
+      title,
+      readerName,
+      kind:
+        status === 'pending'
+          ? 'book'
+          : said === 'pending'
+            ? 'given-back'
+            : 'more-time',
+      waitingDays: Math.floor((now.getTime() - askedAt.getTime()) / DAY_MS),
+    }),
+  );
   const overADay = waiting.filter(({ waitingDays }) => waitingDays >= 1);
   const { day: today, hour } = clubClock(now);
 

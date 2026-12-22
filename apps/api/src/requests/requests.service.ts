@@ -14,6 +14,7 @@ import { InjectDatabase } from '../database/database.module.js';
 import {
   bookWatch,
   borrowRequest,
+  givenBack,
   loanExtension,
   user,
 } from '../database/schema.js';
@@ -33,6 +34,7 @@ import {
   closePending,
   findRequest,
   lockBook,
+  lockLoan,
   noSuchRequest,
   notOnTheirShelves,
   refreshStatus,
@@ -343,26 +345,39 @@ export class RequestsService {
     return this.managedById(id);
   }
 
-  /** Puts the book back on the shelf, and tells whoever was waiting for it. */
+  /**
+   * Puts the book back on the shelf, and tells whoever was waiting for it. If
+   * the reader said they gave it back, this is the answer, and their day is the
+   * one it came back unless the librarian gives another. With `answering`, it
+   * is only that answer: if someone else has answered already, nothing changes.
+   */
   async markReturned(
+    librarian: SessionUser,
     id: number,
     { returnedOn }: ReturnForm,
+    { answering = false } = {},
   ): Promise<ManagedRequest> {
     const { book, watchers } = await this.db.transaction(async (tx) => {
-      const found = await findRequest(tx, id);
-      if (!found) throw noSuchRequest();
-      const locked = await lockBook(tx, found.bookId);
-      const returned = await tx
+      const loan = await lockLoan(tx, id);
+      const [said] = await tx
+        .update(givenBack)
+        .set({
+          status: 'confirmed',
+          respondedAt: new Date(),
+          respondedBy: librarian.id,
+        })
+        .where(
+          and(eq(givenBack.requestId, id), eq(givenBack.status, 'pending')),
+        )
+        .returning({ on: givenBack.backOn });
+      if (answering && !said) throw alreadyAnswered();
+      await tx
         .update(borrowRequest)
         .set({
           status: 'returned',
-          returnedAt: returnTime(returnedOn, found.lentAt),
+          returnedAt: returnTime(returnedOn ?? said?.on, loan.lentAt),
         })
-        .where(and(eq(borrowRequest.id, id), eq(borrowRequest.status, 'lent')))
-        .returning({ id: borrowRequest.id });
-      if (returned.length === 0) {
-        throw new ConflictException('This book is not out on loan');
-      }
+        .where(eq(borrowRequest.id, id));
       // They no longer need the time they were asking for.
       await tx
         .delete(loanExtension)
@@ -372,10 +387,12 @@ export class RequestsService {
             eq(loanExtension.status, 'pending'),
           ),
         );
-      await refreshStatus(tx, found.bookId);
+      await refreshStatus(tx, loan.book.id);
       // Nobody can ask for a hidden book. They hear once it is shown again.
-      const watchers = locked.hiddenAt ? [] : await claimWatchers(tx, locked);
-      return { book: locked, watchers };
+      const watchers = loan.book.hiddenAt
+        ? []
+        : await claimWatchers(tx, loan.book);
+      return { book: loan.book, watchers };
     });
 
     this.mailer.sendLater(

@@ -1,4 +1,4 @@
-import { longDate } from '../common/dates.js';
+import { type Day, longDate, longDay } from '../common/dates.js';
 import { env } from '../config/env.js';
 
 export interface Email {
@@ -45,8 +45,7 @@ export function escapeHtml(value: string): string {
 const oneLine = (value: string) => value.replace(/[\r\n]+/g, ' ').trim();
 
 function compose(content: Content): Email {
-  const { heading, body, facts, list, quote, action, closing, alert } =
-    content;
+  const { heading, body, facts, list, quote, action, closing, alert } = content;
   const url = action ? `${env.appUrl}${action.path}` : null;
 
   const text = [
@@ -507,6 +506,62 @@ export const moreTimeDeclined = (input: {
   });
 
 /* ---------------------------------------------------------------- */
+/* Giving a book back                                                */
+/* ---------------------------------------------------------------- */
+
+/** The reader says it is back. A librarian checks, and puts it on the shelf. */
+export const givenBackSaid = (input: {
+  book: BookFacts;
+  reader: Person;
+  dueAt: Date;
+  on: Day;
+}) =>
+  compose({
+    kind: 'given-back-said',
+    subject: `${input.reader.name} says ${input.book.title} is back`,
+    heading: `${input.reader.name} says they gave a book back`,
+    body: [
+      `They say it went back to ${input.book.ownerName} on ${longDay(input.on)}. It stays on loan until a librarian confirms it is back.`,
+    ],
+    facts: [
+      ['Book', bookLine(input.book)],
+      ['Given back on', longDay(input.on)],
+      ['Was due', longDate(input.dueAt)],
+      ['Owner', input.book.ownerName],
+      ...contact(input.book),
+      ['City', input.book.cityName],
+      ['Reader', `${input.reader.name}, ${input.reader.email}`],
+    ],
+    action: { label: 'Confirm it is back', path: '/manage/requests' },
+    alert: true,
+  });
+
+export const givenBackNotYet = (input: {
+  book: BookFacts;
+  reader: Person;
+  dueAt: Date;
+  on: Day;
+  librarianNote: string | null;
+  librarianName: string;
+}) =>
+  compose({
+    kind: 'given-back-declined',
+    subject: `${input.book.title} is not back yet`,
+    heading: `${input.book.title} is not back yet`,
+    body: [
+      `Hello ${firstName(input.reader.name)}, you told us you gave ${bookLine(input.book)} back on ${longDay(input.on)}. ${input.librarianName} could not confirm that ${input.book.ownerName} has it, so it is still on loan to you.`,
+      isPast(input.dueAt)
+        ? `It was due on ${longDate(input.dueAt)}. Please return it now, then tell us again under "My requests".`
+        : `Please return it by ${longDate(input.dueAt)}, then tell us again under "My requests".`,
+    ],
+    facts: contactOnly(input.book),
+    quote: input.librarianNote
+      ? { from: input.librarianName, text: input.librarianNote }
+      : undefined,
+    action: YOUR_BOOKS,
+  });
+
+/* ---------------------------------------------------------------- */
 /* Follow-ups                                                        */
 /* ---------------------------------------------------------------- */
 
@@ -567,6 +622,7 @@ export const overdueReader = (input: LoanFacts & { daysLate: number }) =>
     heading: `${input.book.title} is overdue`,
     body: [
       `Hello ${firstName(input.reader.name)}, this was due on ${longDate(input.dueAt)}, ${days(input.daysLate)} ago. Please return it to ${input.book.ownerName}.`,
+      'If you have given it back already, say so under "My requests" and a librarian will check.',
       ifTheyNeedLonger(input),
     ],
     facts: contactOnly(input.book),
@@ -590,24 +646,34 @@ export const overdueLibrarian = (input: LoanFacts & { daysLate: number }) =>
     alert: true,
   });
 
-interface WaitingRequest {
+export interface WaitingRequest {
   title: string;
   readerName: string;
-  /** They have the book already, and would like to keep it longer. */
-  forMoreTime: boolean;
+  /**
+   * What they are waiting for: the book, more time with a book they have, or a
+   * librarian to confirm that a book they gave back is back.
+   */
+  kind: 'book' | 'more-time' | 'given-back';
   waitingDays: number;
 }
 
 const waitingLine = ({
   title,
   readerName,
-  forMoreTime,
+  kind,
   waitingDays,
 }: WaitingRequest) =>
   [
-    forMoreTime ? `More time with ${title}` : title,
-    `for ${readerName}`,
-    waitingDays < 1 ? 'asked today' : `waiting ${days(waitingDays)}`,
+    {
+      book: `${title}, for ${readerName}`,
+      'more-time': `More time with ${title}, for ${readerName}`,
+      'given-back': `Confirm ${title} is back from ${readerName}`,
+    }[kind],
+    waitingDays < 1
+      ? kind === 'given-back'
+        ? 'told us today'
+        : 'asked today'
+      : `waiting ${days(waitingDays)}`,
   ].join(', ');
 
 const LISTED = 20;

@@ -11,12 +11,7 @@ import {
   moreTimeDeclined,
   moreTimeGiven,
 } from '../mail/templates.js';
-import {
-  alreadyAnswered,
-  findRequest,
-  lockBook,
-  noSuchRequest,
-} from './book-queue.js';
+import { alreadyAnswered, lockLoan, saysItIsBack } from './book-queue.js';
 import { dueDate } from './loan-dates.js';
 import type { DeclineForm, DueDateForm } from './requests.schema.js';
 import { RequestsService } from './requests.service.js';
@@ -36,7 +31,12 @@ export class MoreTimeService {
     form: DueDateForm,
   ): Promise<MyRequest> {
     const { book, dueAt, until } = await this.db.transaction(async (tx) => {
-      const loan = await this.lockLoan(tx, id, reader.id);
+      const loan = await lockLoan(tx, id, reader.id);
+      if (await saysItIsBack(tx, id)) {
+        throw new ConflictException(
+          'You have said you gave this book back, so it needs no more time',
+        );
+      }
       const wanted = dueDate(form.dueOn, loan.dueAt);
       const asked = await tx
         .insert(loanExtension)
@@ -61,7 +61,7 @@ export class MoreTimeService {
   /** A reader can change their mind until a librarian answers. */
   async cancel(readerId: string, id: number): Promise<MyRequest> {
     await this.db.transaction(async (tx) => {
-      await this.lockLoan(tx, id, readerId);
+      await lockLoan(tx, id, readerId);
       const cancelled = await tx
         .delete(loanExtension)
         .where(isWaiting(id))
@@ -78,7 +78,7 @@ export class MoreTimeService {
     form: DueDateForm,
   ): Promise<ManagedRequest> {
     const { book, reader, dueAt } = await this.db.transaction(async (tx) => {
-      const loan = await this.lockLoan(tx, id);
+      const loan = await lockLoan(tx, id);
       const newDate = dueDate(form.dueOn, loan.dueAt);
       await this.answer(tx, id, {
         status: 'granted',
@@ -114,7 +114,7 @@ export class MoreTimeService {
     form: DeclineForm,
   ): Promise<ManagedRequest> {
     const { book, reader, dueAt } = await this.db.transaction(async (tx) => {
-      const loan = await this.lockLoan(tx, id);
+      const loan = await lockLoan(tx, id);
       await this.answer(tx, id, {
         status: 'declined',
         respondedBy: librarian.id,
@@ -136,20 +136,6 @@ export class MoreTimeService {
       },
     ]);
     return this.requests.managedById(id);
-  }
-
-  /** A loan as it stands, which nobody else can change until this is done. */
-  private async lockLoan(tx: Transaction, id: number, readerId?: string) {
-    const found = await findRequest(tx, id);
-    if (!found || (readerId && found.readerId !== readerId)) {
-      throw noSuchRequest();
-    }
-    const book = await lockBook(tx, found.bookId);
-    const loan = await findRequest(tx, id);
-    if (loan?.status !== 'lent' || !loan.dueAt) {
-      throw new ConflictException('This book is not out on loan');
-    }
-    return { book, reader: loan.reader, dueAt: loan.dueAt };
   }
 
   private async answer(

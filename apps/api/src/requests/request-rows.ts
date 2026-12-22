@@ -2,6 +2,7 @@ import { eq, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isOverdue } from '../common/dates.js';
 import type {
+  GivenBack,
   ManagedRequest,
   MoreTime,
   MyRequest,
@@ -12,6 +13,7 @@ import {
   book,
   bookWatch,
   borrowRequest,
+  givenBack,
   loanExtension,
   location,
   profile,
@@ -51,18 +53,39 @@ export const isLastAsked = sql`${moreTime.id} = (
   where asked.request_id = ${borrowRequest.id}
 )`;
 
-/** A request for a book, or for more time with one, that has no answer yet. */
+/** The last time a reader said they gave the book back, for a query to join. */
+export const saidBack = alias(givenBack, 'said_back');
+export const isLastSaid = sql`${saidBack.id} = (
+  select max(said.id) from ${givenBack} said
+  where said.request_id = ${borrowRequest.id}
+)`;
+
+/** The reader says the book is back, and no librarian has answered yet. */
+export const saysBack = sql`exists (
+  select 1 from ${givenBack} said
+  where said.request_id = ${borrowRequest.id} and said.status = 'pending'
+)`;
+
+/**
+ * A request for a book, or for more time with one, or a book the reader says is
+ * back, that has no answer yet.
+ */
 export const needsAnswer = sql`(
   ${borrowRequest.status} = 'pending'
   or exists (
     select 1 from ${loanExtension} asked
     where asked.request_id = ${borrowRequest.id} and asked.status = 'pending'
   )
+  or ${saysBack}
 )`;
 
-/** When they asked for whatever is unanswered. Needs `moreTime` joined. */
+/**
+ * When they asked for whatever is unanswered. Needs `moreTime` and `saidBack`
+ * joined.
+ */
 export const askedAt = sql<Date>`
-  case when ${moreTime.status} = 'pending' then ${moreTime.createdAt}
+  case when ${saidBack.status} = 'pending' then ${saidBack.createdAt}
+  when ${moreTime.status} = 'pending' then ${moreTime.createdAt}
   else ${borrowRequest.createdAt} end`.mapWith(borrowRequest.createdAt);
 
 /** Whoever has waited longest is at the top. */
@@ -113,6 +136,13 @@ const shared = {
     answeredAt: moreTime.respondedAt,
     librarianNote: moreTime.librarianNote,
   },
+  givenBack: {
+    status: saidBack.status,
+    on: saidBack.backOn,
+    saidAt: saidBack.createdAt,
+    answeredAt: saidBack.respondedAt,
+    librarianNote: saidBack.librarianNote,
+  },
 };
 
 export const selectMine = (db: Database) =>
@@ -130,6 +160,7 @@ export const selectMine = (db: Database) =>
     .innerJoin(location, eq(location.id, book.locationId))
     .innerJoin(user, eq(user.id, borrowRequest.readerId))
     .leftJoin(moreTime, isLastAsked)
+    .leftJoin(saidBack, isLastSaid)
     .$dynamic();
 
 export const selectManaged = (db: Database) =>
@@ -156,6 +187,7 @@ export const selectManaged = (db: Database) =>
     .leftJoin(readerCity, eq(readerCity.id, user.locationId))
     .leftJoin(responder, eq(responder.id, borrowRequest.respondedBy))
     .leftJoin(moreTime, isLastAsked)
+    .leftJoin(saidBack, isLastSaid)
     .$dynamic();
 
 type MyRow = Awaited<ReturnType<typeof selectMine>>[number];
@@ -172,6 +204,13 @@ const toMoreTime = (asked: SharedRow['moreTime']): MoreTime | null =>
     answeredAt: iso(asked.answeredAt),
   };
 
+const toGivenBack = (said: SharedRow['givenBack']): GivenBack | null =>
+  said && {
+    ...said,
+    saidAt: said.saidAt.toISOString(),
+    answeredAt: iso(said.answeredAt),
+  };
+
 function common(row: SharedRow) {
   return {
     id: row.id,
@@ -186,6 +225,7 @@ function common(row: SharedRow) {
     overdue: isOverdue(row.dueAt, row.status),
     position: row.position,
     moreTime: toMoreTime(row.moreTime),
+    givenBack: toGivenBack(row.givenBack),
   };
 }
 

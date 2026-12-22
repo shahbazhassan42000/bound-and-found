@@ -10,7 +10,7 @@ import {
   ReaderContact,
   WaitingForIt,
 } from '@/components/reader-contact';
-import { spokenDate } from '@/lib/dates';
+import { spokenDate, spokenDay } from '@/lib/dates';
 import { single, withQuery } from '@/lib/paths';
 import { read } from '@/lib/server-api';
 
@@ -57,7 +57,8 @@ export default async function LoansPage({
 }
 
 function Loan({ loan }: { loan: ManagedRequest }) {
-  const { book, moreTime, firstDueAt } = loan;
+  const { book, moreTime, givenBack, firstDueAt } = loan;
+  const saysBack = givenBack?.status === 'pending';
   return (
     <li className="card grid items-center gap-x-7 gap-y-5 sm:grid-cols-[92px_1fr_auto]">
       <Cover book={book} className="w-[92px]" />
@@ -89,18 +90,28 @@ function Loan({ loan }: { loan: ManagedRequest }) {
             “{loan.librarianNote}”
           </p>
         )}
-        {moreTime?.status === 'pending' && (
+        {saysBack ? (
           <div className="mt-4">
             <p className="mb-2">
-              They would like to keep it until {spokenDate(moreTime.until)}
+              They say it went back on {spokenDay(givenBack.on)}
             </p>
             <AnswerRequest request={loan} />
           </div>
+        ) : (
+          moreTime?.status === 'pending' && (
+            <div className="mt-4">
+              <p className="mb-2">
+                They would like to keep it until {spokenDate(moreTime.until)}
+              </p>
+              <AnswerRequest request={loan} />
+            </div>
+          )
         )}
       </div>
       <div className="flex flex-wrap items-center gap-5 sm:flex-col">
         {loan.dueAt && <DateSlip dueAt={loan.dueAt} overdue={loan.overdue} />}
-        <MarkReturned loan={loan} />
+        {/* While the reader says it is back, the answer above does this. */}
+        {!saysBack && <MarkReturned loan={loan} />}
       </div>
     </li>
   );

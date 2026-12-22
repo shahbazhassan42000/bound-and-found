@@ -29,21 +29,25 @@ export function dueDate(day: Day, dueNow?: Date): Date {
   return endOfClubDay(day);
 }
 
+/** A day that a book went back: one that has come, since it was lent. */
+export function returnDay(day: Day, lentAt: Date | null): Day {
+  if (day > clubClock(new Date()).day) {
+    throw new BadRequestException('Choose a day that has already come');
+  }
+  if (lentAt && day < clubClock(lentAt).day) {
+    throw new BadRequestException('Choose a day after the book was lent');
+  }
+  return day;
+}
+
 /**
  * When a book came back. A librarian may only hear of it days later, and a
  * reader who was on time should not be down as late for that.
  */
 export function returnTime(day: Day | undefined, lentAt: Date | null): Date {
   const now = new Date();
-  const today = clubClock(now).day;
-  if (!day || day === today) return now;
-  if (day > today) {
-    throw new BadRequestException('Choose a day that has already come');
-  }
-  if (lentAt && day < clubClock(lentAt).day) {
-    throw new BadRequestException('Choose a day after the book was lent');
-  }
-  return endOfClubDay(day);
+  if (!day || day === clubClock(now).day) return now;
+  return endOfClubDay(returnDay(day, lentAt));
 }
 
 /** Days past its date that a book came back, or is by now. 0 if on time. */

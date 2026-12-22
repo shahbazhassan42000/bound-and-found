@@ -1,17 +1,13 @@
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  Param,
-  Post,
-} from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { idParam } from '../books/books.schema.js';
 import { CurrentUser, type SessionUser } from '../common/access.js';
+import { GivenBackService } from './given-back.service.js';
 import { MoreTimeService } from './more-time.service.js';
 import {
   type DueDateForm,
   dueDateForm,
+  type GivenBackForm,
+  givenBackForm,
   type RequestForm,
   requestForm,
 } from './requests.schema.js';
@@ -23,6 +19,7 @@ export class RequestsController {
   constructor(
     private readonly requests: RequestsService,
     private readonly moreTime: MoreTimeService,
+    private readonly givenBack: GivenBackService,
   ) {}
 
   @Get('requests')
@@ -64,5 +61,24 @@ export class RequestsController {
     @Param('id', { schema: idParam }) id: number,
   ) {
     return this.moreTime.cancel(reader.id, id);
+  }
+
+  /** "I've given it back." A librarian checks before it goes on the shelf. */
+  @Post('requests/:id/given-back')
+  sayGivenBack(
+    @CurrentUser() reader: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: givenBackForm }) form: GivenBackForm,
+  ) {
+    return this.givenBack.say(reader, id, form);
+  }
+
+  @Post('requests/:id/given-back/cancel')
+  @HttpCode(200)
+  cancelGivenBack(
+    @CurrentUser() reader: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+  ) {
+    return this.givenBack.cancel(reader.id, id);
   }
 }

@@ -21,6 +21,17 @@ export const fullDate = (instant: string | Date) =>
 export const spokenDate = (instant: string | Date) =>
   spoken.format(new Date(instant));
 
+const spokenCalendarDay = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+
+/** Wednesday 20 January, for a day written YYYY-MM-DD. */
+export const spokenDay = (day: string) =>
+  spokenCalendarDay.format(new Date(`${day}T00:00:00Z`));
+
 /** January 2027 */
 export const monthDate = (instant: string | Date) =>
   month.format(new Date(instant));

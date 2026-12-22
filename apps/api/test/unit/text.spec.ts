@@ -3,7 +3,12 @@ import { emailMatchesDomain } from '../../src/auth/email-domain.js';
 import { titleMatch } from '../../src/covers/cover-search.js';
 import { isCoverHost } from '../../src/covers/remote-cover.js';
 import { citySlug, tidyCityName } from '../../src/locations/city-name.js';
-import { newRequest } from '../../src/mail/templates.js';
+import {
+  dailyUnanswered,
+  givenBackNotYet,
+  givenBackSaid,
+  newRequest,
+} from '../../src/mail/templates.js';
 
 describe('city names', () => {
   it('treats different spellings as one city', () => {
@@ -77,5 +82,66 @@ describe('emails', () => {
     expect(email.html).not.toContain('<b>Frank</b>');
     expect(email.html).toContain('&lt;script&gt;');
     expect(email.text).toContain('Asked for: 30 days');
+  });
+});
+
+describe('emails about a book the reader says is back', () => {
+  const book = {
+    title: 'Raja Gidh',
+    author: 'Bano Qudsia',
+    ownerName: 'Sara Owner',
+    ownerContact: '0300 1234567',
+    cityName: 'Lahore',
+  };
+  const reader = { name: 'Amna Reader', email: 'amna@example.com' };
+  const dueAt = new Date('2026-12-15T18:59:59Z');
+
+  it('asks a librarian to check, with the day the reader gave', () => {
+    const email = givenBackSaid({ book, reader, dueAt, on: '2026-12-14' });
+    expect(email.subject).toBe('Amna Reader says Raja Gidh is back');
+    expect(email.text).toContain('Given back on: Monday, 14 December 2026');
+    expect(email.text).toContain('Was due: Tuesday, 15 December 2026');
+    expect(email.text).toContain('Contact: 0300 1234567');
+    expect(email.text).toContain('/manage/requests');
+  });
+
+  it('tells the reader when it is not back, in the librarian’s words', () => {
+    const email = givenBackNotYet({
+      book,
+      reader,
+      dueAt,
+      on: '2026-12-14',
+      librarianNote: 'Sara has not seen it',
+      librarianName: 'Nadia',
+    });
+    expect(email.subject).toBe('Raja Gidh is not back yet');
+    expect(email.text).toContain('still on loan to you');
+    expect(email.text).toContain('It was due on Tuesday, 15 December 2026');
+    expect(email.text).toContain('Nadia wrote: "Sara has not seen it"');
+  });
+
+  it('lists it among the things to answer', () => {
+    const email = dailyUnanswered({ name: 'Nadia' }, [
+      { title: 'Raja Gidh', readerName: 'Amna', kind: 'book', waitingDays: 2 },
+      {
+        title: 'Shikwa',
+        readerName: 'Bilal',
+        kind: 'more-time',
+        waitingDays: 1,
+      },
+      {
+        title: 'Basti',
+        readerName: 'Sana',
+        kind: 'given-back',
+        waitingDays: 0,
+      },
+    ]);
+    expect(email.text).toContain('- Raja Gidh, for Amna, waiting 2 days');
+    expect(email.text).toContain(
+      '- More time with Shikwa, for Bilal, waiting 1 day',
+    );
+    expect(email.text).toContain(
+      '- Confirm Basti is back from Sana, told us today',
+    );
   });
 });

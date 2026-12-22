@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clubClock, endOfClubDay } from '../../src/common/dates.js';
-import { dueDate, returnTime } from '../../src/requests/loan-dates.js';
+import {
+  dueDate,
+  returnDay,
+  returnTime,
+} from '../../src/requests/loan-dates.js';
 
 // Half past midnight on the 21st in the club, and still the 20th in UTC.
 const NOW = new Date('2026-12-20T19:30:00Z');
@@ -47,5 +51,19 @@ describe('the day a book came back', () => {
     expect(returnTime('2026-12-01', lentAt)).toEqual(
       endOfClubDay('2026-12-01'),
     );
+  });
+});
+
+describe('the day a reader says they gave a book back', () => {
+  const lentAt = new Date('2026-12-01T10:00:00Z');
+
+  it('has come, by the club calendar', () => {
+    expect(returnDay('2026-12-21', lentAt)).toBe('2026-12-21');
+    expect(() => returnDay('2026-12-22', lentAt)).toThrow('already come');
+  });
+
+  it('is not before the book was lent', () => {
+    expect(returnDay('2026-12-01', lentAt)).toBe('2026-12-01');
+    expect(() => returnDay('2026-11-30', lentAt)).toThrow('was lent');
   });
 });

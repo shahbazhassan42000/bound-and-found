@@ -8,14 +8,11 @@ export type Role = 'admin' | 'librarian' | 'reader';
 export type BookStatus = 'available' | 'requested' | 'lent';
 
 export type RequestStatus =
-  | 'pending'
-  | 'lent'
-  | 'declined'
-  | 'passed_over'
-  | 'cancelled'
-  | 'returned';
+  'pending' | 'lent' | 'declined' | 'passed_over' | 'cancelled' | 'returned';
 
 export type MoreTimeStatus = 'pending' | 'granted' | 'declined';
+
+export type GivenBackStatus = 'pending' | 'confirmed' | 'declined';
 
 export type ReminderFrequency = 'weekly' | 'weekend' | 'weekday' | 'monthday';
 
@@ -93,13 +90,7 @@ export interface MyProfile extends Member {
 
 /** What a Google account can fill in on someone's profile. */
 export type GoogleDetail =
-  | 'photo'
-  | 'phone'
-  | 'address'
-  | 'occupation'
-  | 'bio'
-  | 'gender'
-  | 'birthDate';
+  'photo' | 'phone' | 'address' | 'occupation' | 'bio' | 'gender' | 'birthDate';
 
 /** What was blank on their profile, and came from Google just now. */
 export interface FilledIn {
@@ -266,6 +257,19 @@ export interface MoreTime {
   librarianNote: string | null;
 }
 
+/**
+ * A reader saying they have given a book back to its owner. It stays with them
+ * until a librarian confirms it, or says it is not back yet.
+ */
+export interface GivenBack {
+  status: GivenBackStatus;
+  /** The day they say it went back, written YYYY-MM-DD. */
+  on: string;
+  saidAt: string;
+  answeredAt: string | null;
+  librarianNote: string | null;
+}
+
 /** A borrowing request on the reader's own profile. */
 export interface MyRequest {
   id: number;
@@ -286,6 +290,8 @@ export interface MyRequest {
   ownerContact: string | null;
   /** The last time they asked to keep it longer, if they have. */
   moreTime: MoreTime | null;
+  /** The last time they said they gave it back, if they have. */
+  givenBack: GivenBack | null;
 }
 
 /** A book that a reader asked to hear about. */
@@ -323,6 +329,8 @@ export interface ManagedRequest {
   queueLength: number | null;
   /** The last time the reader asked to keep it longer, if they have. */
   moreTime: MoreTime | null;
+  /** The last time the reader said they gave it back, if they have. */
+  givenBack: GivenBack | null;
   /** The day it was due at first, if it has been given more time since. */
   firstDueAt: string | null;
   /** Readers who will be told when it is back, while it is on loan. */
@@ -335,7 +343,10 @@ export interface PastRequest extends Omit<ManagedRequest, 'reader'> {
 }
 
 export interface RequestCounts {
-  /** Requests for a book, and for more time with one, without an answer. */
+  /**
+   * Requests for a book or for more time with one, and books readers say are
+   * back, without an answer.
+   */
   pending: number;
   lent: number;
   overdue: number;

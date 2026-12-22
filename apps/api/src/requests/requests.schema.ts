@@ -35,6 +35,12 @@ export const returnForm = z
   .default({});
 export type ReturnForm = z.infer<typeof returnForm>;
 
+/** The day a reader says they gave a book back. */
+export const givenBackForm = z.object({
+  returnedOn: z.iso.date('Choose the day you gave it back'),
+});
+export type GivenBackForm = z.infer<typeof givenBackForm>;
+
 export const manageQuery = z.object({
   view: z.enum(['pending', 'loans', 'history']).default('pending'),
   page: z.coerce.number().int().min(1).max(1000).default(1),

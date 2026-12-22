@@ -57,7 +57,13 @@ page to:
 - remove an account, once its books are back. Its profile and requests go too. The
   loans stay in the history of each book, without a name
 
-**Readers** see when a book was out before, but never with whom.
+**Readers** see when a book was out before, but never with whom. A reader who has
+given a book back presses "I've given it back" under My requests and picks the
+day. The book stays on loan to them until a librarian checks with the owner:
+"Yes, it is back" puts it on the shelf with the reader's day as the day it came
+back, and "Not back yet" tells the reader why. Until a librarian answers, the
+reader can undo it, and no reminders are sent about that book. Marking the book
+as returned also answers it.
 
 ## Email
 
@@ -83,6 +89,8 @@ all of them at once, under Settings, then Email alerts. Readers always get their
 | Someone else got the book         | The readers who were behind them             |
 | A reader asks for more time       | Every librarian                              |
 | More time is given or declined    | The reader                                   |
+| A reader says a book is back      | Every librarian                              |
+| A librarian says it is not back   | The reader                                   |
 | A book on loan comes back         | The readers who asked to be told, once       |
 | Nobody has answered for 24 hours  | Every librarian, once a day                  |
 | Mondays, or a day they pick       | Each librarian, if anything is still waiting |

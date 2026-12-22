@@ -60,18 +60,7 @@ function ReturnForm({
       })}
     >
       <p className="text-[17px]">
-        {loan.book.hidden ? (
-          'It is hidden, so readers cannot ask for it until you show it to them again.'
-        ) : (
-          <>
-            It goes back on the shelf, and{' '}
-            {loan.watchers === 0
-              ? 'other readers can ask for it.'
-              : loan.watchers === 1
-                ? 'we will email the reader who is waiting for it.'
-                : `we will email the ${loan.watchers} readers who are waiting for it.`}
-          </>
-        )}
+        <BackOnTheShelf loan={loan} />
       </p>
       {/* Late returns go on the reader's card, so the day has to be right. */}
       {loan.overdue && loan.dueAt && loan.respondedAt && (
@@ -80,15 +69,9 @@ function ReturnForm({
           name="returnedOn"
           type="date"
           required
-          min={clubDay(0, new Date(loan.respondedAt))}
-          max={clubDay()}
+          {...returnDays(loan)}
           defaultValue={clubDay()}
-          hint={
-            <>
-              It was due on {spokenDate(loan.dueAt)}. After that day, it is
-              shown as late on <bdi>{loan.reader.name}</bdi>’s card.
-            </>
-          }
+          hint={<LateFrom loan={loan} />}
           problem={problem}
         />
       )}
@@ -104,3 +87,34 @@ function ReturnForm({
     </form>
   );
 }
+
+/** What happens once it is back. */
+export function BackOnTheShelf({ loan }: { loan: ManagedRequest }) {
+  if (loan.book.hidden) {
+    return 'It is hidden, so readers cannot ask for it until you show it to them again.';
+  }
+  return (
+    <>
+      It goes back on the shelf, and{' '}
+      {loan.watchers === 0
+        ? 'other readers can ask for it.'
+        : loan.watchers === 1
+          ? 'we will email the reader who is waiting for it.'
+          : `we will email the ${loan.watchers} readers who are waiting for it.`}
+    </>
+  );
+}
+
+/** A book comes back on a day that has come, since it was lent. */
+export const returnDays = (loan: Pick<ManagedRequest, 'respondedAt'>) => ({
+  min: clubDay(0, new Date(loan.respondedAt ?? Date.now())),
+  max: clubDay(),
+});
+
+export const LateFrom = ({ loan }: { loan: ManagedRequest }) =>
+  loan.dueAt && (
+    <>
+      It {loan.overdue ? 'was' : 'is'} due on {spokenDate(loan.dueAt)}. After
+      that day, it is shown as late on <bdi>{loan.reader.name}</bdi>’s card.
+    </>
+  );

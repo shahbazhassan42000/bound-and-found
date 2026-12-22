@@ -9,8 +9,9 @@ import {
   ReaderContact,
   WaitingForIt,
 } from '@/components/reader-contact';
-import { ago, days, spokenDate } from '@/lib/dates';
+import { ago, days, spokenDate, spokenDay } from '@/lib/dates';
 import { single, withQuery } from '@/lib/paths';
+import { kindOf } from '@/lib/requests';
 import { read } from '@/lib/server-api';
 
 export const metadata: Metadata = { title: 'Requests to answer' };
@@ -19,7 +20,8 @@ const PER_PAGE = 200;
 
 /**
  * Every unanswered request, by book, with whoever asked first at the top. Some
- * are for more time with a book the reader already has.
+ * are for more time with a book the reader already has, and some are readers
+ * saying they gave a book back.
  */
 export default async function RequestsPage({
   searchParams,
@@ -83,11 +85,13 @@ function Queue({ queue }: { queue: ManagedRequest[] }) {
               key={request.id}
               className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 py-4"
             >
-              {request.status === 'lent' ? (
-                <AskedForLonger request={request} />
-              ) : (
-                <Asked request={request} />
-              )}
+              {
+                {
+                  book: <Asked request={request} />,
+                  'more-time': <AskedForLonger request={request} />,
+                  'given-back': <SaysBack request={request} />,
+                }[kindOf(request)]
+              }
               <AnswerRequest request={request} />
             </li>
           ))}
@@ -151,6 +155,29 @@ function AskedForLonger({ request }: { request: ManagedRequest }) {
       )}
       <WaitingForIt watchers={watchers} className="text-slate" />
       <ReaderNote note={moreTime?.readerNote ?? null} />
+    </div>
+  );
+}
+
+function SaysBack({ request }: { request: ManagedRequest }) {
+  const { reader, dueAt, givenBack, watchers } = request;
+  return (
+    <div className="min-w-[220px] flex-1 text-[17px]">
+      <p>
+        <ReaderContact reader={reader} />
+      </p>
+      {givenBack && (
+        <p>
+          Says it went back on {spokenDay(givenBack.on)}. Told us{' '}
+          {ago(givenBack.saidAt)}.
+        </p>
+      )}
+      {dueAt && (
+        <p className="text-slate">
+          It {request.overdue ? 'was' : 'is'} due back on {spokenDate(dueAt)}
+        </p>
+      )}
+      <WaitingForIt watchers={watchers} className="text-slate" />
     </div>
   );
 }

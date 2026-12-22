@@ -100,6 +100,9 @@ export function isOverdue(
   return status === 'lent' && dueAt !== null && dueAt < now;
 }
 
+/** "Thursday, 21 January 2027", for a day written YYYY-MM-DD. */
+export const longDay = (day: Day): string => longDate(endOfClubDay(day));
+
 /** "Thursday, 21 January 2027" */
 export function longDate(instant: Date): string {
   return new Intl.DateTimeFormat('en-GB', {

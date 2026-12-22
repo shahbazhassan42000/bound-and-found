@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { GivenBackService } from './given-back.service.js';
 import { LoansService } from './loans.service.js';
 import { ManageLoansController } from './manage-loans.controller.js';
 import { ManageRequestsController } from './manage-requests.controller.js';
@@ -12,6 +13,6 @@ import { RequestsService } from './requests.service.js';
     ManageRequestsController,
     ManageLoansController,
   ],
-  providers: [RequestsService, MoreTimeService, LoansService],
+  providers: [RequestsService, MoreTimeService, GivenBackService, LoansService],
 })
 export class RequestsModule {}

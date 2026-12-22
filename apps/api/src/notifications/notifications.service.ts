@@ -8,9 +8,11 @@ import { InjectDatabase } from '../database/database.module.js';
 import { borrowRequest, user } from '../database/schema.js';
 import {
   isLastAsked,
+  isLastSaid,
   longestWaitFirst,
   moreTime,
   needsAnswer,
+  saidBack,
   selectManaged,
   selectMine,
   toManagedRequest,
@@ -59,7 +61,12 @@ export class NotificationsService {
    */
   private async forReader(reader: SessionUser): Promise<NotificationFeed> {
     const seenAt = reader.notificationsSeenAt;
-    const isLate = sql`(${borrowRequest.status} = 'lent' and ${borrowRequest.dueAt} < now())`;
+    // Once they say it is back, it is not late as far as they know.
+    const isLate = sql`(
+      ${borrowRequest.status} = 'lent'
+      and ${borrowRequest.dueAt} < now()
+      and ${saidBack.status} is distinct from 'pending'
+    )`;
     // The last thing that happened to a request, whoever did it.
     const latest = sql<Date>`greatest(
       ${borrowRequest.createdAt},
@@ -67,14 +74,21 @@ export class NotificationsService {
       ${borrowRequest.returnedAt},
       ${moreTime.createdAt},
       ${moreTime.respondedAt},
+      ${saidBack.createdAt},
+      ${saidBack.respondedAt},
       case when ${isLate} then ${borrowRequest.dueAt} end
     )`;
-    // The reader's own doing is not news to them.
+    // The reader's own doing is not news to them. A librarian checking that a
+    // book they gave back is back is.
     const isNews = sql`(
-      ${borrowRequest.status} in ('lent', 'declined', 'passed_over')
+      (
+        ${borrowRequest.status} in ('lent', 'declined', 'passed_over')
+        or ${saidBack.status} = 'confirmed'
+      )
       and greatest(
         ${borrowRequest.respondedAt},
         ${moreTime.respondedAt},
+        ${saidBack.respondedAt},
         case when ${isLate} then ${borrowRequest.dueAt} end
       ) > ${seenAt.toISOString()}::timestamptz
     )`;
@@ -91,6 +105,7 @@ export class NotificationsService {
         .select({ id: borrowRequest.id })
         .from(borrowRequest)
         .leftJoin(moreTime, isLastAsked)
+        .leftJoin(saidBack, isLastSaid)
         .where(and(mine, isNews)),
       watchedBooks(this.db, reader),
     ]);

@@ -15,7 +15,8 @@ import type {
   WatchedBook,
 } from '@contract';
 import { CHANGED, send } from '@/lib/client-api';
-import { ago, days, spokenDate } from '@/lib/dates';
+import { ago, days, spokenDate, spokenDay } from '@/lib/dates';
+import { kindOf } from '@/lib/requests';
 import { AnswerButtons, AnswerDialog, type Answering } from './answer-dialog';
 import { OverdueLabel } from './date-slip';
 import { BellIcon } from './icons';
@@ -156,7 +157,9 @@ function describe(atDesk: boolean, unread: number) {
 }
 
 function Waiting({ request }: { request: ManagedRequest }) {
-  if (request.status === 'lent') return <WantsLonger request={request} />;
+  const kind = kindOf(request);
+  if (kind === 'given-back') return <SaysBack request={request} />;
+  if (kind === 'more-time') return <WantsLonger request={request} />;
   return (
     <div>
       <p className="text-[17px] leading-snug">
@@ -190,6 +193,23 @@ function WantsLonger({ request }: { request: ManagedRequest }) {
   );
 }
 
+function SaysBack({ request }: { request: ManagedRequest }) {
+  const { reader, book, dueAt, givenBack } = request;
+  if (!givenBack) return null;
+  return (
+    <div>
+      <p className="text-[17px] leading-snug">
+        <bdi>{reader.name}</bdi> says{' '}
+        <bdi className="text-burgundy">{book.title}</bdi> went back to{' '}
+        <bdi>{book.ownerName}</bdi> on {spokenDay(givenBack.on)}
+      </p>
+      <p className="mt-1 text-[15px] text-slate">
+        Told us {ago(givenBack.saidAt)}, due {dueAt && spokenDate(dueAt)}
+      </p>
+    </div>
+  );
+}
+
 function Back({
   watched: { book, toldAt },
   onOpen,
@@ -211,14 +231,19 @@ function Back({
 }
 
 function Answer({ request }: { request: MyRequest }) {
-  const { moreTime } = request;
+  const { moreTime, givenBack } = request;
   const title = <bdi className="text-burgundy">{request.book.title}</bdi>;
   const news = {
     pending: <>You asked for {title}. A librarian will answer soon.</>,
     lent: <Loan request={request} title={title} />,
     declined: <>We could not lend you {title}</>,
     passed_over: <>Sorry, {title} went to a reader who asked before you</>,
-    returned: <>You returned {title}. Thank you.</>,
+    returned:
+      givenBack?.status === 'confirmed' ? (
+        <>We checked, and {title} is back. Thank you.</>
+      ) : (
+        <>You returned {title}. Thank you.</>
+      ),
     cancelled: <>You cancelled your request for {title}</>,
   }[request.status];
 
@@ -226,24 +251,54 @@ function Answer({ request }: { request: MyRequest }) {
     <>
       <p className="text-[17px] leading-snug">{news}</p>
       <p className="mt-1 flex flex-wrap items-center gap-2 text-[15px] text-slate">
-        {request.overdue && <OverdueLabel />}
+        {request.overdue && givenBack?.status !== 'pending' && <OverdueLabel />}
         {ago(
-          request.returnedAt ??
-            moreTime?.answeredAt ??
-            moreTime?.askedAt ??
-            request.respondedAt ??
+          latest(
             request.createdAt,
+            request.respondedAt,
+            request.returnedAt,
+            moreTime?.askedAt,
+            moreTime?.answeredAt,
+            givenBack?.saidAt,
+            givenBack?.answeredAt,
+          ),
         )}
       </p>
     </>
   );
 }
 
+/** The last thing that happened. */
+const latest = (first: string, ...rest: (string | null | undefined)[]) =>
+  rest.reduce<string>(
+    (last, next) => (next && Date.parse(next) > Date.parse(last) ? next : last),
+    first,
+  );
+
 /** A book the reader has, and whether they can keep it longer. */
 function Loan({ request, title }: { request: MyRequest; title: ReactNode }) {
-  const { overdue, moreTime } = request;
+  const { overdue, moreTime, givenBack } = request;
   const dueOn = request.dueAt && spokenDate(request.dueAt);
   const stillDue = `It ${overdue ? 'was' : 'is still'} due on ${dueOn}.`;
+  if (givenBack?.status === 'pending') {
+    return (
+      <>
+        You told us {title} went back on {spokenDay(givenBack.on)}. A librarian
+        will check soon.
+      </>
+    );
+  }
+  // Unless they have asked for more time since.
+  if (
+    givenBack?.status === 'declined' &&
+    !(moreTime && moreTime.askedAt > givenBack.saidAt)
+  ) {
+    return (
+      <>
+        A librarian could not confirm that {title} is back. {stillDue}
+      </>
+    );
+  }
   switch (moreTime?.status) {
     case 'pending':
       return (
