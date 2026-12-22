@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Cover } from './cover';
+import { MagnifiedCover } from './magnified-cover';
 
 interface Props {
   book: {
@@ -13,11 +13,14 @@ interface Props {
   children: ReactNode;
 }
 
-/** One book: its cover on a shelf, and everything about it beside that. */
+/**
+ * One book: its cover on a shelf, and everything about it beside that. Pointing
+ * at the cover shows it up close, over the words beside it.
+ */
 export const BookSpread = ({ book, facts, children }: Props) => (
   <div className="mt-8 grid items-start gap-x-16 gap-y-12 md:grid-cols-[260px_1fr]">
     <div className="on-shelf">
-      <Cover book={book} className="w-[210px]" />
+      <MagnifiedCover book={book} className="w-[210px]" />
     </div>
     <div>
       <h1 dir="auto" className="text-[36px] leading-tight md:text-[42px]">
