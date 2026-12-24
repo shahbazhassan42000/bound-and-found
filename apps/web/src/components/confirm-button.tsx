@@ -9,7 +9,7 @@ import { FormProblem } from './form';
 
 interface Props {
   /** The button on the page. */
-  label: string;
+  label: ReactNode;
   className?: string;
   question: string;
   children?: ReactNode;

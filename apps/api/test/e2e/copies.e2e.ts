@@ -212,7 +212,11 @@ describe.concurrent('copies of a book', () => {
     ]);
     await addCopy(quilt.id, { ownerName: 'Bano', city: 'Mastung' });
 
-    for (const typed of ['patchwork quilt', 'THE PATCHWORK QUILT!']) {
+    for (const typed of [
+      'patchwork quilt',
+      'THE PATCHWORK QUILT!',
+      'the pachwork qiult',
+    ]) {
       expect(await listed(typed), typed).toEqual([quilt.id]);
     }
     expect(await listed('خدا کی بستی')).toEqual([urdu.id]);

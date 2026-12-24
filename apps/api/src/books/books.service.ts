@@ -66,13 +66,13 @@ import type {
   NewBookForm,
 } from './books.schema.js';
 import {
-  goesBy,
   isAnotherCopyOf,
   isSameBookAs,
   mostWantedFirst,
   sameBook,
 } from './copies.js';
 import { ownerId } from './owners.js';
+import { titleMatcher } from './same-title.js';
 
 const PAGE_SIZE = 24;
 const OUTINGS_LISTED = 5;
@@ -339,18 +339,30 @@ export class BooksService {
     return rows.map(toManagedBook);
   }
 
-  /** Books already listed by this title. One with several copies is there once. */
+  /**
+   * Books already listed by this title, or by one that is spelled almost the
+   * same. The closest come first. One with several copies is there once.
+   */
   async listedAs(title: string): Promise<ManagedBook[]> {
-    const firstCopies = this.db
-      .selectDistinctOn([sameBook], { id: book.id })
+    const firstCopies = await this.db
+      .selectDistinctOn([sameBook], { id: book.id, title: book.title })
       .from(book)
-      .where(and(isNull(book.removedAt), goesBy(title)))
+      .where(isNull(book.removedAt))
       .orderBy(sameBook, asc(book.id));
+    const slipsTo = titleMatcher(title);
+    const slips = new Map<number, number>();
+    for (const listed of firstCopies) {
+      const count = slipsTo(listed.title);
+      if (count !== null) slips.set(listed.id, count);
+    }
+    if (slips.size === 0) return [];
     const rows = await this.managedRows()
-      .where(inArray(book.id, firstCopies))
-      .orderBy(mostWantedFirst, ...byTitle)
-      .limit(LISTED_AS_SHOWN);
-    return rows.map(toManagedBook);
+      .where(inArray(book.id, [...slips.keys()]))
+      .orderBy(mostWantedFirst, ...byTitle);
+    return rows
+      .sort((a, b) => slips.get(a.id)! - slips.get(b.id)!)
+      .slice(0, LISTED_AS_SHOWN)
+      .map(toManagedBook);
   }
 
   private managedRows() {

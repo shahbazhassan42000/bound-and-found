@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { ManagedBook, Page } from '@contract';
 import { BookStanding } from '@/components/book-standing';
 import { Cover } from '@/components/cover';
+import { DeleteBook } from '@/components/delete-book';
 import { Pager, pageOf } from '@/components/pager';
 import { Search } from '@/components/search';
 import { ShelfButton } from '@/components/shelf-button';
@@ -99,7 +100,7 @@ export default async function ManageBooksPage({
                 {book.copies > 1 && ` One of ${book.copies} copies.`}
               </p>
             </div>
-            <div className="col-start-2 sm:col-start-3 sm:max-w-[290px] sm:text-right">
+            <div className="col-start-2 sm:col-start-3 sm:max-w-[290px] sm:text-right md:max-w-[380px]">
               <BookStanding book={book} />
               <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 sm:justify-end">
                 <Link href={`/manage/books/${book.id}`} className="link">
@@ -109,6 +110,7 @@ export default async function ManageBooksPage({
                   Edit<span className="sr-only">: {book.title}</span>
                 </Link>
                 <ShelfButton book={book} className="link" />
+                <DeleteBook book={book} className="link" />
               </div>
             </div>
           </li>

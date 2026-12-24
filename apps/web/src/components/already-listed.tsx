@@ -7,7 +7,7 @@ import { Cover } from './cover';
 
 const PAUSE_IN_TYPING = 400;
 
-/** Books the library has by this title. None, if it cannot be asked just now. */
+/** Books the library has by nearly this title. None, if it cannot be asked. */
 const findListed = (title: string, signal?: AbortSignal) =>
   send<ManagedBook[]>(
     'GET',
@@ -51,7 +51,7 @@ export function useListed(typed: string, wanted: boolean) {
       setAnswer({ title, books });
       return books.length > 0;
     },
-    /** They looked, and theirs is another book by the same name. */
+    /** They looked, and theirs is another book. */
     sayDifferent: () => setDifferent(title),
   };
 }
@@ -67,10 +67,11 @@ interface Props {
 export function AlreadyListed({ books, offerId, onDifferent }: Props) {
   return (
     <div className="card text-[17px]">
-      <p className="text-[20px]">This book is already in the library</p>
+      <p className="text-[20px]">This book looks to be in the library already</p>
       <p className="mt-1 text-slate">
-        If you have another copy of it, add it to the book that is there. Then
-        readers find every copy in one place.
+        The title is the same, or almost. If you have another copy of the book,
+        add it to the book that is there. Then readers find every copy in one
+        place.
       </p>
       <ul className="mt-5 flex flex-col gap-6">
         {books.map((book) => (
@@ -112,7 +113,7 @@ export function AlreadyListed({ books, offerId, onDifferent }: Props) {
         ))}
       </ul>
       <button type="button" className="link mt-6" onClick={onDifferent}>
-        Mine is a different book with the same title
+        Mine is a different book
       </button>
     </div>
   );

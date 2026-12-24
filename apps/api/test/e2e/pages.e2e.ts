@@ -407,6 +407,8 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
       open(librarian, `/manage/books/${book.id}`),
       open(second, `/books/${book.id}`),
     ]);
+    // It is on loan, so it cannot go yet.
+    expect(preview.words).not.toContain('Delete');
     expect(preview.words).toMatch(
       /Aangan .*Now .*With Sana Once until .*Owner Sara Owner .*Added .* by Parveen Pages .*Lending history Lent once Sana Once Lent by Parveen Pages Out since \d+ \w+ \d{4} Due .*10 days left/,
     );
@@ -453,7 +455,7 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
     }
     await hide(false);
     const again = await open(librarian, `/manage${page}`);
-    expect(again.words).toMatch(/Now Available .*Hide from readers/);
+    expect(again.words).toMatch(/Now Available .*Hide from readers.*Delete/);
     expect((await open(second, page)).words).toContain('Ask for this book');
   });
 
@@ -733,7 +735,7 @@ describe.skipIf(!inject('hasPages')).concurrent('the pages', () => {
       ['/manage/books?q=crow&status=available', 'The Crow Eaters & <Others>'],
       ['/manage/books/new', 'City the owner lives in'],
       [`/manage/books/${book.id}`, 'Lending history'],
-      [`/manage/books/${book.id}/edit`, 'Remove it from the library'],
+      [`/manage/books/${book.id}/edit`, 'Delete it from the library'],
       ['/manage/readers', 'Borrowed'],
       ['/manage/readers?q=bilal%20second', 'Has not borrowed a book yet'],
       [`/manage/members/${id}`, 'Back to all readers'],

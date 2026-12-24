@@ -1,4 +1,4 @@
-import { and, desc, eq, ne, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import { book, borrowRequest } from '../database/schema.js';
 
 /*
@@ -39,24 +39,3 @@ export const mostWantedFirst = desc(sql`(
   from ${book} same
   where coalesce(same.copy_of, same.id) = ${sameBook}
 )`);
-
-/** A title without its case, its punctuation or the "The" in front. */
-const bare = (title: SQL) => sql`regexp_replace(
-  regexp_replace(lower(${title}), '^[[:space:]]*(the|an?)[[:space:]]+', ''),
-  '[[:space:][:punct:]‘’“”–—]+', '', 'g'
-)`;
-const withoutSubtitle = (title: SQL) => sql`split_part(${title}, ':', 1)`;
-
-/**
- * Whether a book goes by this title, however it was typed. "Sapiens" is also
- * "Sapiens: A Brief History", but two different subtitles are two books.
- */
-export function goesBy(typed: string) {
-  const listed = sql`${book.title}`;
-  const title = sql`${typed}::text`;
-  return sql`${bare(title)} <> '' and (
-    ${bare(listed)} = ${bare(title)}
-    or ${bare(withoutSubtitle(listed))} = ${bare(title)}
-    or ${bare(listed)} = ${bare(withoutSubtitle(title))}
-  )`;
-}

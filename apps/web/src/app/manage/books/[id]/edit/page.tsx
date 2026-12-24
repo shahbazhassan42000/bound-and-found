@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ManagedBook } from '@contract';
 import { BookForm } from '@/components/book-form';
-import { ConfirmButton } from '@/components/confirm-button';
+import { DeleteBook } from '@/components/delete-book';
 import { fullDate } from '@/lib/dates';
 import { getCities, read, requireStaff } from '@/lib/server-api';
 
@@ -30,11 +30,11 @@ export default async function EditBookPage({
         <BookForm book={book} cities={cities.map(({ name }) => name)} />
       </div>
       <section className="mt-16 border-t border-mist pt-8 text-[17px]">
-        <h2 className="text-[24px]">Remove it from the library</h2>
+        <h2 className="text-[24px]">Delete it from the library</h2>
         {book.loan ? (
           <p className="mt-2 text-slate">
             <bdi>{book.loan.reader.name}</bdi> has it until{' '}
-            {fullDate(book.loan.dueAt)}. You can remove it once it is back.
+            {fullDate(book.loan.dueAt)}. You can delete it once it is back.
           </p>
         ) : (
           <>
@@ -43,20 +43,11 @@ export default async function EditBookPage({
               while, hide it instead. Past loans stay in the history.
               {book.copies > 1 && ' Other copies of it stay where they are.'}
             </p>
-            <ConfirmButton
-              label="Remove this book"
+            <DeleteBook
+              book={book}
               className="btn btn-outline"
-              question={`Remove ${book.title}?`}
-              yes="Remove it"
-              no="Keep it"
-              method="DELETE"
-              path={`/api/manage/books/${book.id}`}
               goTo="/manage/books"
-            >
-              {book.waiting > 0
-                ? 'Readers have asked for this book. Their requests will be declined.'
-                : 'You can add it again later, but this cannot be undone.'}
-            </ConfirmButton>
+            />
           </>
         )}
       </section>

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { Loan, ManagedBook, Page } from '@contract';
 import { BookSpread } from '@/components/book-spread';
 import { BookStanding } from '@/components/book-standing';
+import { DeleteBook } from '@/components/delete-book';
 import { LoanHistory } from '@/components/loan-history';
 import { Pager, pageOf } from '@/components/pager';
 import { ShelfButton } from '@/components/shelf-button';
@@ -66,6 +67,9 @@ export default async function PreviewBookPage({
             Edit this book
           </Link>
           <ShelfButton book={book} className="btn btn-outline" />
+        </div>
+        <div className="mt-5 text-[17px]">
+          <DeleteBook book={book} className="link" goTo="/manage/books" />
         </div>
       </BookSpread>
 
