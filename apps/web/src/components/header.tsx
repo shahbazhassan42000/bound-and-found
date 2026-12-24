@@ -11,6 +11,7 @@ import { ProfileMenu } from './profile-menu';
 import { SideSwitch } from './side-switch';
 
 const VISITOR: NavItem[] = [
+  { href: '/help', label: 'Help' },
   { href: '/sign-in', label: 'Sign in' },
   { href: '/sign-up', label: 'Join the club' },
 ];
@@ -18,6 +19,7 @@ const VISITOR: NavItem[] = [
 const READER: NavItem[] = [
   { href: '/books', label: 'Books' },
   { href: '/requests', label: 'My requests' },
+  { href: '/help', label: 'Help' },
 ];
 
 const DESK: (NavItem & { adminOnly?: boolean })[] = [
@@ -26,6 +28,7 @@ const DESK: (NavItem & { adminOnly?: boolean })[] = [
     label: 'Requests',
     also: ['/manage/loans', '/manage/history'],
   },
+  { href: '/manage/help', label: 'Questions' },
   { href: '/manage/books', label: 'Books' },
   { href: '/manage/readers', label: 'Readers', also: ['/manage/members'] },
   { href: '/manage/users', label: 'Users', adminOnly: true },

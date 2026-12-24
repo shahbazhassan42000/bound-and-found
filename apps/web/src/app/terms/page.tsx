@@ -64,8 +64,24 @@ export default function TermsOfService() {
             librarian straight away.
           </li>
           <li>
-            Late returns are noted on your member card, and librarians see them
-            when you ask for your next book.
+            If you lose or damage a book, repair it, replace it, or agree
+            something else with its owner. Once a librarian has noted that, most
+            of what it cost your standing comes back.
+          </li>
+          <li>
+            You can add photos of a book when you collect it and when you give
+            it back. They show what was there before you.
+          </li>
+          <li>
+            When a book is back, a librarian notes on your member card whether
+            it was late, and whether it was damaged or lost. Librarians see this
+            when you ask for your next book. If it is not right, tell one.
+          </li>
+          <li>
+            If your standing is low, you can ask for one book at a time, for up
+            to 14 days. Some owners lend a book to trusted readers only. Bring
+            books back on time and in good condition, or lend books of your own,
+            to raise it.
           </li>
         </Points>
       </Part>
@@ -80,6 +96,12 @@ export default function TermsOfService() {
           books that are yours to lend. A librarian decides whether to put it on
           the shelf. It stays yours while it is lent, and once it is back with
           you, you can ask a librarian to take it off the shelves.
+        </p>
+        <p>
+          You can choose to lend a book to trusted readers only. When a loan of
+          your book ends, we email you what a librarian noted about it, and you
+          can say if that is not right. The club helps you and the borrower
+          settle a lost or damaged book, but it does not pay for it.
         </p>
       </Part>
 

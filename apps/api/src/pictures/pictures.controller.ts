@@ -44,6 +44,15 @@ export class PicturesController {
     return this.send(response, `photos/${file}`, KEPT_BY_THE_BROWSER);
   }
 
+  /** The same, for the reader, the book's owner and the librarians. */
+  @Get('loan-photos/:file')
+  loanPhoto(
+    @Param('file', { schema: pictureFile }) file: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.send(response, `loan-photos/${file}`, KEPT_BY_THE_BROWSER);
+  }
+
   private async send(response: Response, key: string, cacheControl: string) {
     const picture = await this.storage.open(key);
     if (!picture) throw new NotFoundException('No such picture');

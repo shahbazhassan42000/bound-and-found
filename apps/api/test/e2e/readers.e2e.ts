@@ -70,6 +70,7 @@ describe.concurrent('the list of readers', () => {
       borrowed: 0,
       waiting: 0,
       loans: [],
+      trust: { level: 'new', points: 0 },
     };
     expect(await find(reader.email)).toEqual([nothing]);
     expect(await find(reader.email, 'borrowing')).toEqual([]);
@@ -85,6 +86,7 @@ describe.concurrent('the list of readers', () => {
     expect(await find('faiza borrows')).toEqual([
       {
         ...nothing,
+        trust: { level: 'good', points: 1 },
         borrowed: 3,
         waiting: 1,
         loans: [

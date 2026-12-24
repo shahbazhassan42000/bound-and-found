@@ -15,6 +15,8 @@ import { PictureUpload } from '../pictures/picture-upload.js';
 import {
   type BookForm,
   bookForm,
+  type CopyForm,
+  copyForm,
   idParam,
   type ManageQuery,
   manageQuery,
@@ -22,6 +24,8 @@ import {
   newBookForm,
   type ShelfForm,
   shelfForm,
+  type TitleQuery,
+  titleQuery,
 } from './books.schema.js';
 import { BooksService } from './books.service.js';
 
@@ -35,9 +39,30 @@ export class ManageBooksController {
     return this.books.managed(query);
   }
 
+  /** Books the library already has by some title, before one is added twice. */
+  @Get('listed')
+  listed(@Query({ schema: titleQuery }) { title }: TitleQuery) {
+    return this.books.listedAs(title);
+  }
+
   @Get(':id')
   one(@Param('id', { schema: idParam }) id: number) {
     return this.books.managedBook(id);
+  }
+
+  /** The other copies of a book. */
+  @Get(':id/copies')
+  copies(@Param('id', { schema: idParam }) id: number) {
+    return this.books.otherCopies(id);
+  }
+
+  @Post(':id/copies')
+  addCopy(
+    @CurrentUser() librarian: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: copyForm }) form: CopyForm,
+  ) {
+    return this.books.addCopy(librarian, id, form);
   }
 
   @Post()

@@ -8,6 +8,8 @@ export interface NavItem {
   label: string;
   /** Other addresses that count as being on this page. */
   also?: string[];
+  /** Not on this page when at an address below it. */
+  exact?: boolean;
   count?: number;
   /** How many of those are overdue. */
   late?: number;
@@ -22,9 +24,10 @@ interface Props {
 
 export function NavLinks({ items, label, kind }: Props) {
   const pathname = usePathname();
-  const isHere = ({ href, also = [] }: NavItem) =>
+  const isHere = ({ href, also = [], exact }: NavItem) =>
     [href, ...also].some(
-      (path) => pathname === path || pathname.startsWith(`${path}/`),
+      (path) =>
+        pathname === path || (!exact && pathname.startsWith(`${path}/`)),
     );
 
   return (

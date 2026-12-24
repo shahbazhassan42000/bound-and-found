@@ -1,4 +1,11 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CurrentUser, type SessionUser } from '../common/access.js';
 import {
   type CatalogueQuery,
@@ -26,5 +33,15 @@ export class BooksController {
     @Param('id', { schema: idParam }) id: number,
   ) {
     return this.books.forReader(reader, id);
+  }
+
+  /** Counts that someone opened its page, for the order of the shelves. */
+  @Post(':id/opened')
+  @HttpCode(204)
+  async opened(
+    @CurrentUser() reader: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+  ) {
+    await this.books.countOpening(reader, id);
   }
 }

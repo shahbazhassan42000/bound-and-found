@@ -6,6 +6,7 @@ import {
 import {
   and,
   asc,
+  countDistinct,
   desc,
   eq,
   ilike,
@@ -28,11 +29,12 @@ import type {
   Page,
 } from '../contract.js';
 import { downloadCover } from '../covers/remote-cover.js';
-import type { Database } from '../database/client.js';
+import type { Database, Transaction } from '../database/client.js';
 import { InjectDatabase } from '../database/database.module.js';
 import {
   book,
   bookOffer,
+  type BookRow,
   bookWatch,
   borrowRequest,
   location,
@@ -54,25 +56,44 @@ import {
   lockBook,
   notOnTheirShelves,
 } from '../requests/book-queue.js';
+import { LONGEST_LOAN_DAYS } from '../requests/loan-dates.js';
+import { LOW_TRUST, trustOf } from '../trust/trust.js';
 import type {
   BookForm,
   CatalogueQuery,
+  CopyForm,
   ManageQuery,
   NewBookForm,
 } from './books.schema.js';
+import {
+  goesBy,
+  isAnotherCopyOf,
+  isSameBookAs,
+  mostWantedFirst,
+  sameBook,
+} from './copies.js';
+import { ownerId } from './owners.js';
 
 const PAGE_SIZE = 24;
 const OUTINGS_LISTED = 5;
+const LISTED_AS_SHOWN = 3;
 
 const mine = alias(borrowRequest, 'mine');
 const loan = alias(borrowRequest, 'loan');
 const adder = alias(user, 'adder');
 
-const shelfOrder = [
-  sql`case ${book.status} when 'available' then 0 when 'requested' then 1 else 2 end`,
-  asc(sql`lower(${book.title})`),
-  asc(book.id),
-];
+const freeFirst = sql`case ${book.status} when 'available' then 0 when 'requested' then 1 else 2 end`;
+const byTitle = [asc(sql`lower(${book.title})`), asc(book.id)];
+/** Free books, then requested ones, then those on loan. Each most wanted first. */
+const shelfOrder = [freeFirst, mostWantedFirst, ...byTitle];
+
+/** The reader's own open request for a book, or their loan of it. */
+const isMine = (readerId: string) =>
+  and(
+    eq(mine.bookId, book.id),
+    eq(mine.readerId, readerId),
+    inArray(mine.status, ['pending', 'lent']),
+  );
 
 const matches = (q: string | undefined) =>
   q
@@ -90,7 +111,11 @@ export class BooksService {
 
   /* ------------------------------ readers ------------------------------ */
 
-  /** What is on the shelves in the reader's own city. */
+  /**
+   * What is on the shelves in the reader's own city, in shelfOrder. A book with
+   * several copies is there once: as the one they have or asked for, or else one
+   * that is free.
+   */
   async catalogue(
     reader: SessionUser,
     { q, status, page }: CatalogueQuery,
@@ -109,15 +134,28 @@ export class BooksService {
       status && eq(book.status, status),
       matches(q),
     );
-    const [rows, total] = await Promise.all([
+    const onePerBook = this.db
+      .selectDistinctOn([sameBook], { id: book.id })
+      .from(book)
+      .leftJoin(mine, isMine(reader.id))
+      .where(where)
+      .orderBy(
+        sameBook,
+        sql`${mine.id} is null`,
+        freeFirst,
+        // One that anyone can borrow, if there is one.
+        asc(book.trustedOnly),
+        asc(book.id),
+      );
+    const [rows, [count]] = await Promise.all([
       this.catalogueRows(reader.id)
-        .where(where)
+        .where(inArray(book.id, onePerBook))
         .orderBy(...shelfOrder)
         .limit(PAGE_SIZE)
         .offset((page - 1) * PAGE_SIZE),
-      this.db.$count(book, where),
+      this.db.select({ total: countDistinct(sameBook) }).from(book).where(where),
     ]);
-    return { items: rows.map(toCatalogueBook), total };
+    return { items: rows.map(toCatalogueBook), total: count?.total ?? 0 };
   }
 
   /**
@@ -129,11 +167,8 @@ export class BooksService {
       reader.locationId !== null
         ? and(isNull(book.hiddenAt), eq(book.locationId, reader.locationId))
         : undefined;
-    // Whoever offered a book can see it, in whichever city it is.
-    const isTheirs = sql<boolean>`exists (
-      select 1 from ${bookOffer} offer
-      where offer.book_id = ${book.id} and offer.reader_id = ${reader.id}
-    )`;
+    // Whoever owns a book can see it, in whichever city it is.
+    const isTheirs = sql`${ownerId} = ${reader.id}`;
     const [row] = await this.catalogueRows(reader.id).where(
       and(
         eq(book.id, id),
@@ -147,7 +182,7 @@ export class BooksService {
       eq(borrowRequest.bookId, id),
       inArray(borrowRequest.status, ['lent', 'returned']),
     );
-    const [outings, timesLent, offered] = await Promise.all([
+    const [outings, timesLent, owned, copies, trust, open] = await Promise.all([
       this.db
         .select({
           lentAt: borrowRequest.respondedAt,
@@ -158,20 +193,70 @@ export class BooksService {
         .orderBy(desc(borrowRequest.respondedAt), desc(borrowRequest.id))
         .limit(OUTINGS_LISTED),
       this.db.$count(borrowRequest, wasLent),
+      this.db.$count(book, and(eq(book.id, id), isTheirs)),
+      isOnTheirShelves
+        ? this.catalogueRows(reader.id)
+            .where(
+              and(isAnotherCopyOf(id), isNull(book.removedAt), isOnTheirShelves),
+            )
+            .orderBy(freeFirst, asc(book.id))
+        : [],
+      trustOf(this.db, reader.id),
       this.db.$count(
-        bookOffer,
-        and(eq(bookOffer.bookId, id), eq(bookOffer.readerId, reader.id)),
+        borrowRequest,
+        and(
+          eq(borrowRequest.readerId, reader.id),
+          inArray(borrowRequest.status, ['pending', 'lent']),
+        ),
       ),
     ]);
+    const isLow = trust.level === 'low';
     return {
       ...toCatalogueBook(row),
-      yours: offered > 0,
+      yours: owned > 0,
+      terms: {
+        maxDays: isLow ? LOW_TRUST.days : LONGEST_LOAN_DAYS,
+        barrier:
+          row.trustedOnly && trust.level !== 'trusted'
+            ? 'trusted_only'
+            : isLow && open >= LOW_TRUST.books
+              ? 'one_at_a_time'
+              : null,
+      },
       timesLent,
       outings: outings.map(({ lentAt, returnedAt }) => ({
         lentAt: lentAt!.toISOString(),
         returnedAt: returnedAt?.toISOString() ?? null,
       })),
+      otherCopies: copies
+        .map(toCatalogueBook)
+        .map(({ id, ownerName, status, myRequest }) => ({
+          id,
+          ownerName,
+          status,
+          myRequest,
+        })),
     };
+  }
+
+  /** Only counts books on the reader's own shelves. Says nothing of the rest. */
+  async countOpening(reader: SessionUser, id: number): Promise<void> {
+    if (reader.locationId === null) return;
+    await this.db
+      .update(book)
+      .set({
+        opens: sql`${book.opens} + 1`,
+        // Being looked at does not change a book.
+        updatedAt: sql`${book.updatedAt}`,
+      })
+      .where(
+        and(
+          eq(book.id, id),
+          eq(book.locationId, reader.locationId),
+          isNull(book.removedAt),
+          isNull(book.hiddenAt),
+        ),
+      );
   }
 
   private catalogueRows(readerId: string) {
@@ -182,6 +267,7 @@ export class BooksService {
         author: book.author,
         coverKey: book.coverKey,
         borrowDays: book.borrowDays,
+        trustedOnly: book.trustedOnly,
         ownerName: book.ownerName,
         status: book.status,
         city: { id: location.id, name: location.name },
@@ -193,22 +279,23 @@ export class BooksService {
             and watch.reader_id = ${readerId}
             and watch.told_at is null
         )`,
+        copies: sql<number>`(
+          select count(*)::int from ${book} same
+          where coalesce(same.copy_of, same.id) = ${sameBook}
+            and same.location_id = ${book.locationId}
+            and same.removed_at is null
+            and same.hidden_at is null
+        )`,
       })
       .from(book)
       .innerJoin(location, eq(location.id, book.locationId))
-      .leftJoin(
-        mine,
-        and(
-          eq(mine.bookId, book.id),
-          eq(mine.readerId, readerId),
-          inArray(mine.status, ['pending', 'lent']),
-        ),
-      )
+      .leftJoin(mine, isMine(readerId))
       .$dynamic();
   }
 
   /* ----------------------------- librarians ---------------------------- */
 
+  /** Every copy has a row of its own here, since each has its own owner. */
   async managed({
     q,
     status,
@@ -228,7 +315,7 @@ export class BooksService {
     const [rows, total] = await Promise.all([
       this.managedRows()
         .where(where)
-        .orderBy(asc(sql`lower(${book.title})`), asc(book.id))
+        .orderBy(...shelfOrder)
         .limit(PAGE_SIZE)
         .offset((page - 1) * PAGE_SIZE),
       this.db.$count(book, where),
@@ -240,8 +327,30 @@ export class BooksService {
     const [row] = await this.managedRows().where(
       and(eq(book.id, id), isNull(book.removedAt)),
     );
-    if (!row) throw new NotFoundException('That book is no longer listed');
+    if (!row) throw noLongerListed();
     return toManagedBook(row);
+  }
+
+  /** The other copies of a book, in every city, oldest first. */
+  async otherCopies(id: number): Promise<ManagedBook[]> {
+    const rows = await this.managedRows()
+      .where(and(isAnotherCopyOf(id), isNull(book.removedAt)))
+      .orderBy(asc(book.id));
+    return rows.map(toManagedBook);
+  }
+
+  /** Books already listed by this title. One with several copies is there once. */
+  async listedAs(title: string): Promise<ManagedBook[]> {
+    const firstCopies = this.db
+      .selectDistinctOn([sameBook], { id: book.id })
+      .from(book)
+      .where(and(isNull(book.removedAt), goesBy(title)))
+      .orderBy(sameBook, asc(book.id));
+    const rows = await this.managedRows()
+      .where(inArray(book.id, firstCopies))
+      .orderBy(mostWantedFirst, ...byTitle)
+      .limit(LISTED_AS_SHOWN);
+    return rows.map(toManagedBook);
   }
 
   private managedRows() {
@@ -252,6 +361,7 @@ export class BooksService {
         author: book.author,
         coverKey: book.coverKey,
         borrowDays: book.borrowDays,
+        trustedOnly: book.trustedOnly,
         ownerName: book.ownerName,
         ownerContact: book.ownerContact,
         status: book.status,
@@ -259,6 +369,11 @@ export class BooksService {
         addedAt: book.createdAt,
         addedByName: adder.name,
         city: { id: location.id, name: location.name },
+        copies: sql<number>`(
+          select count(*)::int from ${book} same
+          where coalesce(same.copy_of, same.id) = ${sameBook}
+            and same.removed_at is null
+        )`,
         waiting: sql<number>`(
           select count(*)::int from ${borrowRequest} waiting
           where waiting.book_id = ${book.id} and waiting.status = 'pending'
@@ -288,35 +403,86 @@ export class BooksService {
     // Say so before copying a cover for nothing.
     if (offerId) await this.db.transaction((tx) => lockOffer(tx, offerId));
     const coverKey = await this.storeCover(form, upload);
-    let id: number;
-    let offeredBy: { name: string; email: string } | undefined;
+    let shelved: Shelved;
     try {
-      const city = await this.locations.findOrCreate(form.city);
-      ({ id, offeredBy } = await this.db.transaction(async (tx) => {
-        const offer = offerId ? await lockOffer(tx, offerId) : undefined;
-        const [row] = await tx
-          .insert(book)
-          .values({ ...fields(form, city.id), coverKey, addedBy: librarian.id })
-          .returning({ id: book.id });
-        const id = row!.id;
-        if (offer) {
-          await tx
-            .update(bookOffer)
-            .set({
-              status: 'listed',
-              bookId: id,
-              respondedAt: new Date(),
-              respondedBy: librarian.id,
-            })
-            .where(eq(bookOffer.id, offer.id));
-        }
-        return { id, offeredBy: offer?.reader };
+      shelved = await this.shelve(librarian, form, async () => ({
+        ...whatItIs(form),
+        coverKey,
       }));
     } catch (error) {
       if (coverKey) await this.pictures.remove(coverKey);
       throw error;
     }
+    return this.announce(librarian, shelved);
+  }
 
+  /** Adds someone else's copy of a book that is already listed. */
+  async addCopy(
+    librarian: SessionUser,
+    id: number,
+    form: CopyForm,
+  ): Promise<ManagedBook> {
+    const shelved = await this.shelve(librarian, form, async (tx) => {
+      // Locked, so that an edit cannot change the cover in between.
+      const [source] = await tx
+        .select({
+          title: book.title,
+          author: book.author,
+          coverKey: book.coverKey,
+          copyOf: sameBook,
+        })
+        .from(book)
+        .where(and(eq(book.id, id), isNull(book.removedAt)))
+        .for('update');
+      if (!source) throw noLongerListed();
+      return source;
+    });
+    return this.announce(librarian, shelved);
+  }
+
+  /** Puts a book in the library, and answers the offer it came from. */
+  private async shelve(
+    librarian: SessionUser,
+    form: CopyForm,
+    describe: (
+      tx: Transaction,
+    ) => Promise<
+      Pick<BookRow, 'title' | 'author' | 'coverKey'> & { copyOf?: number }
+    >,
+  ): Promise<Shelved> {
+    const { offerId } = form;
+    const city = await this.locations.findOrCreate(form.city);
+    return this.db.transaction(async (tx) => {
+      const offer = offerId ? await lockOffer(tx, offerId) : undefined;
+      const [row] = await tx
+        .insert(book)
+        .values({
+          ...(await describe(tx)),
+          ...whoseItIs(form, city.id),
+          addedBy: librarian.id,
+        })
+        .returning({ id: book.id });
+      const id = row!.id;
+      if (offer) {
+        await tx
+          .update(bookOffer)
+          .set({
+            status: 'listed',
+            bookId: id,
+            respondedAt: new Date(),
+            respondedBy: librarian.id,
+          })
+          .where(eq(bookOffer.id, offer.id));
+      }
+      return { id, offeredBy: offer?.reader };
+    });
+  }
+
+  /** Tells the reader who offered it, and the admins. */
+  private async announce(
+    librarian: SessionUser,
+    { id, offeredBy }: Shelved,
+  ): Promise<ManagedBook> {
     const added = await this.managedBook(id);
     if (offeredBy) {
       this.mailer.sendLater([
@@ -344,32 +510,52 @@ export class BooksService {
     return added;
   }
 
+  /**
+   * The title, author and cover change on every copy of the book. The owner, the
+   * city and the borrowing time are this copy's own.
+   */
   async edit(
     id: number,
     form: BookForm,
     upload?: Buffer,
   ): Promise<ManagedBook> {
-    const [before] = await this.db
-      .select({ coverKey: book.coverKey })
-      .from(book)
-      .where(and(eq(book.id, id), isNull(book.removedAt)));
-    if (!before) throw new NotFoundException('That book is no longer listed');
+    // Say so before storing a cover for nothing.
+    await this.managedBook(id);
 
     const newKey = await this.storeCover(form, upload);
-    const coverKey = newKey ?? (form.removeCover ? null : before.coverKey);
+    let oldKey: string | null;
     try {
       const city = await this.locations.findOrCreate(form.city);
-      await this.db
-        .update(book)
-        .set({ ...fields(form, city.id), coverKey })
-        .where(eq(book.id, id));
+      oldKey = await this.db.transaction(async (tx) => {
+        const copies = await tx
+          .select({
+            id: book.id,
+            coverKey: book.coverKey,
+            removedAt: book.removedAt,
+          })
+          .from(book)
+          .where(isSameBookAs(id))
+          .orderBy(asc(book.id))
+          .for('update');
+        const before = copies.find((copy) => copy.id === id);
+        if (!before || before.removedAt) throw noLongerListed();
+
+        const coverKey = newKey ?? (form.removeCover ? null : before.coverKey);
+        await tx
+          .update(book)
+          .set({ ...whatItIs(form), coverKey })
+          .where(isSameBookAs(id));
+        await tx
+          .update(book)
+          .set(whoseItIs(form, city.id))
+          .where(eq(book.id, id));
+        return before.coverKey === coverKey ? null : before.coverKey;
+      });
     } catch (error) {
       if (newKey) await this.pictures.remove(newKey);
       throw error;
     }
-    if (before.coverKey && before.coverKey !== coverKey) {
-      await this.pictures.remove(before.coverKey);
-    }
+    if (oldKey) await this.pictures.remove(oldKey);
     return this.managedBook(id);
   }
 
@@ -448,16 +634,23 @@ export class BooksService {
   }
 }
 
-function fields(form: BookForm, locationId: number) {
-  return {
-    title: form.title,
-    author: form.author,
-    ownerName: form.ownerName,
-    ownerContact: form.ownerContact,
-    borrowDays: form.borrowDays,
-    locationId,
-  };
+/** A book that was just added, and the reader who had offered it. */
+interface Shelved {
+  id: number;
+  offeredBy?: { name: string; email: string };
 }
+
+const noLongerListed = () =>
+  new NotFoundException('That book is no longer listed');
+
+/** The same on every copy of a book. */
+const whatItIs = ({ title, author }: BookForm) => ({ title, author });
+
+/** Each copy's own. */
+const whoseItIs = (
+  { ownerName, ownerContact, borrowDays, trustedOnly }: Omit<CopyForm, 'offerId'>,
+  locationId: number,
+) => ({ ownerName, ownerContact, borrowDays, trustedOnly, locationId });
 
 type CatalogueRow = Awaited<ReturnType<BooksService['catalogueRows']>>[number];
 type ManagedRow = Awaited<ReturnType<BooksService['managedRows']>>[number];

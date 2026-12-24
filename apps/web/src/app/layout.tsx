@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { CityBar } from "@/components/city-bar";
 import { Header } from "@/components/header";
+import { HelpButton } from "@/components/help/help-button";
 import { getCities, getMe } from "@/lib/server-api";
 import "./globals.css";
 
@@ -55,6 +56,7 @@ export default async function RootLayout({
         <main id="main" className="flex flex-1 flex-col overflow-x-clip">
           {children}
         </main>
+        <HelpButton me={me} />
       </body>
     </html>
   );

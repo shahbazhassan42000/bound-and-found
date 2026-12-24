@@ -19,6 +19,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { createPasswordLink } from '../auth/password-links.js';
+import { ownerId } from '../books/owners.js';
 import type { SessionUser } from '../common/access.js';
 import { accountStatus, hasJoined } from '../common/accounts.js';
 import { contains } from '../common/search.js';
@@ -27,17 +28,21 @@ import type { Page, PasswordLink, UserAccount } from '../contract.js';
 import type { Database, Transaction } from '../database/client.js';
 import { InjectDatabase } from '../database/database.module.js';
 import {
+  book,
   bookWatch,
   borrowRequest,
   emailLog,
   givenBack,
   loanExtension,
+  loanPhoto,
+  loanReview,
   location,
   profile,
   session,
   user,
   verification,
 } from '../database/schema.js';
+import { voiceKeysOf } from '../help/chats.service.js';
 import { LocationsService } from '../locations/locations.service.js';
 import { Mailer } from '../mail/mailer.js';
 import {
@@ -186,7 +191,7 @@ export class UsersService {
    * still says when it was lent and returned, but no longer to whom.
    */
   async remove(id: string): Promise<void> {
-    const photoKey = await this.db.transaction(async (tx) => {
+    const pictures = await this.db.transaction(async (tx) => {
       const { person, books, hasBook } = await this.lockWithBooks(tx, id);
       if (hasBook) {
         throw new ConflictException(
@@ -209,20 +214,43 @@ export class UsersService {
         .delete(givenBack)
         .where(inArray(givenBack.requestId, this.requestsOf(tx, id)));
       await tx
+        .update(loanReview)
+        .set({ note: null, settledNote: null, ownerNote: null })
+        .where(inArray(loanReview.requestId, this.requestsOf(tx, id)));
+      // What they said as the owner of a book that someone else borrowed.
+      await tx
+        .update(loanReview)
+        .set({ ownerNote: null })
+        .where(
+          inArray(
+            loanReview.requestId,
+            tx
+              .select({ id: borrowRequest.id })
+              .from(borrowRequest)
+              .innerJoin(book, eq(book.id, borrowRequest.bookId))
+              .where(sql`${ownerId} = ${id}`),
+          ),
+        );
+      await tx
         .update(borrowRequest)
         .set({ readerNote: null, librarianNote: null })
         .where(eq(borrowRequest.readerId, id));
+      const photos = await tx
+        .delete(loanPhoto)
+        .where(inArray(loanPhoto.requestId, this.requestsOf(tx, id)))
+        .returning({ key: loanPhoto.photoKey });
       await tx.delete(verification).where(eq(verification.value, id));
       await tx.delete(emailLog).where(eq(emailLog.toEmail, person.email));
       const [about] = await tx
         .select({ photoKey: profile.photoKey })
         .from(profile)
         .where(eq(profile.userId, id));
+      const voices = await voiceKeysOf(tx, id);
       await tx.delete(user).where(eq(user.id, id));
       for (const bookId of books) await refreshStatus(tx, bookId);
-      return about?.photoKey;
+      return [about?.photoKey, ...photos.map(({ key }) => key), ...voices];
     });
-    if (photoKey) await this.pictures.remove(photoKey);
+    for (const key of pictures) if (key) await this.pictures.remove(key);
   }
 
   /**

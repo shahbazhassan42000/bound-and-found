@@ -69,7 +69,16 @@ const ON_THE_CARD = {
 const save = (who: Visitor, form: FormData) =>
   who.put<MyProfile & Problem>('/api/me/profile', form);
 
-const NO_BOOKS = { returned: 0, late: 0, overdue: 0, lateReturns: [] };
+const NO_BOOKS = {
+  returned: 0,
+  late: 0,
+  overdue: 0,
+  lateReturns: [],
+  good: 0,
+  lost: 0,
+  remarks: [],
+};
+const NOBODY_KNOWS = { level: 'new', points: 0 };
 
 // Each test has a reader of its own.
 describe.concurrent('a profile', () => {
@@ -101,6 +110,8 @@ describe.concurrent('a profile', () => {
       cityName: CITY,
       joinedAt: expect.any(String),
       returns: NO_BOOKS,
+      trust: NOBODY_KNOWS,
+      booksLent: 0,
       ...nothing,
     });
 
@@ -176,6 +187,7 @@ describe.concurrent('a profile', () => {
       email: reader.email,
       tag: 'Night reader',
       cityName: CITY,
+      trust: NOBODY_KNOWS,
     });
 
     const other = await joinAsReader('Nosy', CITY);
@@ -242,7 +254,12 @@ describe.concurrent('a profile', () => {
           daysLate: 2,
         },
       ],
+      good: 0,
+      lost: 0,
+      remarks: [],
     });
+    // Two on time and one late. The one still out counts once it is back.
+    expect(own.trust).toEqual({ level: 'good', points: 1 });
     const card = await librarian.get<Member>(`/api/manage/members/${own.id}`);
     expect(card.body.returns).toEqual(own.returns);
   });

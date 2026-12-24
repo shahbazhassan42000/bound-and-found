@@ -19,7 +19,7 @@ export default async function DeskLayout({
           {
             href: '/manage/requests',
             label: 'To answer',
-            count: counts.pending + counts.offers,
+            count: counts.pending + counts.offers + counts.disputes,
           },
           {
             href: '/manage/loans',

@@ -27,6 +27,8 @@ export const offerForm = z.object({
     .min(1, 'Allow at least 1 day')
     .max(365, 'Allow at most 365 days')
     .default(30),
+  /** Only lend it to readers the club trusts. */
+  trustedOnly: z.stringbool().default(false),
   note: optionalText(500, 'Keep the note under 500 characters'),
 });
 export type OfferForm = z.infer<typeof offerForm>;

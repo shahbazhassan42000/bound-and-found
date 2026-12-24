@@ -1,11 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, gt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { SessionUser } from '../common/access.js';
 import type { NotificationFeed } from '../contract.js';
 import type { Database } from '../database/client.js';
 import { InjectDatabase } from '../database/database.module.js';
-import { bookOffer, borrowRequest, user } from '../database/schema.js';
+import {
+  bookOffer,
+  borrowRequest,
+  helpChat,
+  helpMessage,
+  helpPresence,
+  loanReview,
+  user,
+} from '../database/schema.js';
 import {
   isWaitingOffer,
   oldestFirst,
@@ -26,11 +34,14 @@ import {
   toManagedRequest,
   toMyRequest,
 } from '../requests/request-rows.js';
+import { isDisputed } from '../requests/review-rows.js';
 import { watchedBooks } from '../watches/watched-books.js';
 
 const SHOWN = 12;
 /** How long an answer to a reader's offer stays in their bell. */
 const OFFER_NEWS_DAYS = 30;
+
+const isWaitingChat = eq(helpChat.status, 'waiting');
 
 export const feedQuery = z.object({ as: z.literal('reader').optional() });
 export type FeedQuery = z.infer<typeof feedQuery>;
@@ -53,9 +64,20 @@ export class NotificationsService {
       : this.forLibrarian();
   }
 
-  /** Requests and offers nobody has answered. Any librarian can clear them. */
+  /**
+   * Requests, offers and questions nobody has answered. Any librarian can clear
+   * them.
+   */
   private async forLibrarian(): Promise<NotificationFeed> {
-    const [rows, unanswered, offers, offered] = await Promise.all([
+    const [
+      rows,
+      unanswered,
+      offers,
+      offered,
+      disputes,
+      questions,
+      asked,
+    ] = await Promise.all([
       selectManaged(this.db)
         .where(needsAnswer)
         .orderBy(...longestWaitFirst)
@@ -66,15 +88,82 @@ export class NotificationsService {
         .orderBy(...oldestFirst)
         .limit(SHOWN),
       this.db.$count(bookOffer, isWaitingOffer),
+      this.db.$count(loanReview, isDisputed),
+      this.waitingQuestions(),
+      this.db.$count(helpChat, isWaitingChat),
     ]);
     return {
-      unread: unanswered + offered,
+      unread: unanswered + offered + disputes + asked,
+      disputes,
       managed: rows.map(toManagedRequest),
       offered: offers.map(toManagedOffer),
       mine: [],
       back: [],
       offers: [],
+      questions,
+      reply: null,
     };
+  }
+
+  /** Readers the bot could not help, with the last thing each of them said. */
+  private async waitingQuestions(): Promise<NotificationFeed['questions']> {
+    const rows = await this.db
+      .select({
+        chatId: helpChat.id,
+        readerName: user.name,
+        text: helpMessage.body,
+        since: helpChat.waitingSince,
+      })
+      .from(helpChat)
+      .innerJoin(user, eq(user.id, helpChat.readerId))
+      .innerJoin(
+        helpMessage,
+        sql`${helpMessage.id} = (
+          select max(asked.id) from ${helpMessage} asked
+          where asked.chat_id = ${helpChat.id} and asked.sender = 'reader'
+        )`,
+      )
+      .where(isWaitingChat)
+      .orderBy(asc(helpChat.waitingSince), asc(helpChat.id))
+      .limit(SHOWN);
+    return rows.map(({ since, ...row }) => ({
+      ...row,
+      since: (since ?? new Date()).toISOString(),
+    }));
+  }
+
+  /** The last thing a librarian wrote that this reader has not looked at. */
+  private async unseenReply(
+    reader: SessionUser,
+  ): Promise<NotificationFeed['reply']> {
+    const [row] = await this.db
+      .select({ at: helpMessage.createdAt, librarianName: user.name })
+      .from(helpMessage)
+      .innerJoin(helpChat, eq(helpChat.id, helpMessage.chatId))
+      .leftJoin(user, eq(user.id, helpMessage.authorId))
+      .leftJoin(
+        helpPresence,
+        and(
+          eq(helpPresence.chatId, helpChat.id),
+          eq(helpPresence.userId, reader.id),
+        ),
+      )
+      .where(
+        and(
+          eq(helpChat.readerId, reader.id),
+          eq(helpMessage.sender, 'librarian'),
+          gt(helpMessage.id, sql`coalesce(${helpPresence.readId}, 0)`),
+        ),
+      )
+      .orderBy(desc(helpMessage.id))
+      .limit(1);
+    return row
+      ? {
+          librarianName: row.librarianName,
+          at: row.at.toISOString(),
+          unread: row.at > reader.notificationsSeenAt,
+        }
+      : null;
   }
 
   /**
@@ -120,7 +209,7 @@ export class NotificationsService {
     );
     // Offers they are waiting to hear about, and answers from the last month.
     const since = new Date(Date.now() - OFFER_NEWS_DAYS * 24 * 60 * 60 * 1000);
-    const [rows, news, watched, offers] = await Promise.all([
+    const [rows, news, watched, offers, reply] = await Promise.all([
       selectMine(this.db)
         .where(mine)
         .orderBy(sql`${latest} desc`)
@@ -143,6 +232,7 @@ export class NotificationsService {
           sql`coalesce(${bookOffer.respondedAt}, ${bookOffer.createdAt}) desc`,
         )
         .limit(SHOWN),
+      this.unseenReply(reader),
     ]);
     const unread = new Set(news.map(({ id }) => id));
     const back = watched.flatMap(({ book, toldAt }) =>
@@ -158,7 +248,9 @@ export class NotificationsService {
       unread:
         unread.size +
         back.filter(isUnread).length +
-        answers.filter(isUnread).length,
+        answers.filter(isUnread).length +
+        (reply?.unread ? 1 : 0),
+      disputes: 0,
       managed: [],
       offered: [],
       mine: rows.map((row) => ({
@@ -167,6 +259,8 @@ export class NotificationsService {
       })),
       back,
       offers: answers,
+      questions: [],
+      reply,
     };
   }
 

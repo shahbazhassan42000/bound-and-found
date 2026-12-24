@@ -6,6 +6,7 @@ import { BooksModule } from './books/books.module.js';
 import { CoversModule } from './covers/covers.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthController } from './health/health.controller.js';
+import { HelpModule } from './help/help.module.js';
 import { LibrariansModule } from './librarians/librarians.module.js';
 import { LocationsModule } from './locations/locations.module.js';
 import { MailModule } from './mail/mail.module.js';
@@ -33,6 +34,7 @@ import { WatchesModule } from './watches/watches.module.js';
     RequestsModule,
     WatchesModule,
     OffersModule,
+    HelpModule,
     NotificationsModule,
     AlertsModule,
     ReadersModule,

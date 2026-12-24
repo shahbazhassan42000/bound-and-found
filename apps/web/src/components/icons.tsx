@@ -49,3 +49,46 @@ export const GoogleIcon = ({ className }: { className?: string }) => (
     />
   </svg>
 );
+
+const LINE = {
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.7,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+  'aria-hidden': true,
+} as const;
+
+export const MicrophoneIcon = ({ className }: { className?: string }) => (
+  <svg {...LINE} className={className}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" />
+  </svg>
+);
+
+export const SendIcon = ({ className }: { className?: string }) => (
+  <svg {...LINE} className={className}>
+    <path d="M12 19.5V5M5.5 11.5 12 5l6.5 6.5" />
+  </svg>
+);
+
+export const PlayIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+    <path fill="currentColor" d="M8 5.2v13.6L19 12Z" />
+  </svg>
+);
+
+export const PauseIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+    <path fill="currentColor" d="M7 5h3.6v14H7ZM13.4 5H17v14h-3.6Z" />
+  </svg>
+);
+
+/** A speech bubble with a question in it. */
+export const HelpIcon = ({ className }: { className?: string }) => (
+  <svg {...LINE} className={className}>
+    <path d="M4 5.5h16v11H12l-4.5 3.8v-3.8H4Z" />
+    <path d="M10 9.2a2 2 0 1 1 2.8 1.9c-.6.3-.8.6-.8 1.1M12 14.2v.1" />
+  </svg>
+);

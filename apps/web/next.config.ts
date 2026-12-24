@@ -4,14 +4,21 @@ import { parseEnv } from 'node:util';
 import type { NextConfig } from 'next';
 
 /*
- * The site needs one setting from the shared .env: the clock that dates follow.
- * It takes that one and leaves the database and mail secrets to the API.
+ * The site needs two settings from the shared .env: the clock that dates follow,
+ * and where live chats come from. It takes those and leaves the database and mail
+ * secrets to the API.
  */
-function clubTimezone() {
-  if (process.env.CLUB_TIMEZONE) return process.env.CLUB_TIMEZONE;
+function setting(name: 'CLUB_TIMEZONE' | 'NEON_REALTIME_URL') {
+  if (process.env[name]) return process.env[name];
   const file = resolve(process.cwd(), '../../.env');
   const shared = existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {};
-  return shared.CLUB_TIMEZONE || 'Asia/Karachi';
+  return shared[name];
+}
+
+/** Browsers may connect to it, and to nowhere else but this site. */
+function liveSource() {
+  const url = URL.parse(setting('NEON_REALTIME_URL') ?? '');
+  return url ? ` wss://${url.host}` : '';
 }
 
 const development = process.env.NODE_ENV === 'development';
@@ -30,7 +37,9 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   `script-src 'self' 'unsafe-inline'${development ? " 'unsafe-eval'" : ''}`,
   // A small picture is sometimes copied as "data:" text, which we then read.
-  `connect-src 'self' data:${development ? ' ws:' : ''}`,
+  `connect-src 'self' data:${liveSource()}${development ? ' ws:' : ''}`,
+  // Voice notes come from this site.
+  "media-src 'self'",
   "font-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -39,7 +48,7 @@ const contentSecurityPolicy = [
 ].join('; ');
 
 const config: NextConfig = {
-  env: { CLUB_TIMEZONE: clubTimezone() },
+  env: { CLUB_TIMEZONE: setting('CLUB_TIMEZONE') || 'Asia/Karachi' },
   poweredByHeader: false,
   turbopack: {
     root: resolve(process.cwd(), '../..'),
@@ -56,7 +65,8 @@ const config: NextConfig = {
         { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
         {
           key: 'Permissions-Policy',
-          value: 'camera=(), microphone=(), geolocation=()',
+          // The microphone is for voice notes. The browser still asks first.
+          value: 'camera=(), microphone=(self), geolocation=()',
         },
       ],
     },

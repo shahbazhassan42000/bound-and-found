@@ -2,20 +2,20 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import type { CatalogueBook } from '@contract';
+import type { BookPage } from '@contract';
 import { ChoiceChip, Field, FormProblem, TextArea } from '@/components/form';
 import { send } from '@/lib/client-api';
 import { days } from '@/lib/dates';
 import { useAction } from '@/lib/use-action';
 
-const LONGEST = 365;
-
-export function RequestForm({ book }: { book: CatalogueBook }) {
+export function RequestForm({ book }: { book: BookPage }) {
   const router = useRouter();
   const { busy, problem, submit } = useAction();
-  const usual = book.borrowDays;
+  const longest = book.terms.maxDays;
+  const usual = Math.min(book.borrowDays, longest);
+  const isShorter = usual < book.borrowDays;
   const choices = [usual, usual + 15, usual + 30].filter(
-    (count) => count <= LONGEST,
+    (count) => count <= longest,
   );
   const [length, setLength] = useState<number | 'other'>(usual);
 
@@ -52,8 +52,9 @@ export function RequestForm({ book }: { book: CatalogueBook }) {
           </ChoiceChip>
         </div>
         <p className="hint">
-          {days(usual)} is usual for this book. Ask for longer if it is a thick
-          one.
+          {isShorter
+            ? `You can ask for up to ${days(longest)} for now. Bringing books back on time and in good condition raises that.`
+            : `${days(usual)} is usual for this book. Ask for longer if it is a thick one.`}
         </p>
       </fieldset>
       {length === 'other' && (
@@ -65,7 +66,7 @@ export function RequestForm({ book }: { book: CatalogueBook }) {
           required
           autoFocus
           min={1}
-          max={LONGEST}
+          max={longest}
           problem={problem}
         />
       )}

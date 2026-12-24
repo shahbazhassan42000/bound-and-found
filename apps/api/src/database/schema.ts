@@ -1,11 +1,13 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
   date,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -40,6 +42,19 @@ export const givenBackStatus = pgEnum('given_back_status', [
   'confirmed',
   'declined',
 ]);
+export const bookCondition = pgEnum('book_condition', [
+  'good',
+  'worn',
+  'damaged',
+  'lost',
+]);
+export const settledAs = pgEnum('settled_as', [
+  'repaired',
+  'replaced',
+  // Whatever else the owner was happy with, such as being paid for it.
+  'agreed',
+]);
+export const photoStage = pgEnum('photo_stage', ['lent', 'back']);
 export const offerStatus = pgEnum('book_offer_status', [
   'pending',
   // A librarian put it on the shelf.
@@ -57,6 +72,23 @@ export const emailStatus = pgEnum('email_status', [
   'sent',
   'failed',
   'skipped',
+]);
+export const helpStatus = pgEnum('help_status', [
+  // The bot answers what it can.
+  'bot',
+  // A reader is waiting for a librarian.
+  'waiting',
+  // A librarian had the last word.
+  'answered',
+]);
+export const helpSender = pgEnum('help_sender', ['reader', 'bot', 'librarian']);
+export const helpKind = pgEnum('help_kind', [
+  'text',
+  'voice',
+  // The bot's: one of its answers, a choice of a few, or passing it on.
+  'answer',
+  'suggestions',
+  'handover',
 ]);
 export const gender = pgEnum('gender', ['woman', 'man', 'non_binary', 'other']);
 
@@ -212,6 +244,13 @@ export const book = pgTable(
       .notNull()
       .references(() => location.id),
     status: bookStatus('status').notNull().default('available'),
+    // The first copy that was added, when this is another copy of the same book.
+    // Never a copy of a copy. The first one's row stays, even once it is removed.
+    copyOf: integer('copy_of').references((): AnyPgColumn => book.id),
+    // Its owner lends it to trusted readers only. See trust/trust.ts.
+    trustedOnly: boolean('trusted_only').notNull().default(false),
+    // How many times readers opened its page. Not who they were.
+    opens: integer('opens').notNull().default(0),
     addedBy: text('added_by').references(() => user.id, {
       onDelete: 'set null',
     }),
@@ -229,6 +268,10 @@ export const book = pgTable(
     index('book_location_idx')
       .on(table.locationId, table.title)
       .where(sql`${table.removedAt} is null`),
+    // Finds every copy of a book. See sameBook in books/copies.ts.
+    index('book_copies_idx').on(
+      sql`coalesce(${table.copyOf}, ${table.id})`,
+    ),
     check('book_borrow_days_check', sql`${table.borrowDays} between 1 and 365`),
   ],
 );
@@ -343,6 +386,52 @@ export const givenBack = pgTable(
   ],
 );
 
+/**
+ * What a librarian says of how a book came back. A lost one did not, but its loan
+ * is over all the same. Loans from before this was asked have none.
+ */
+export const loanReview = pgTable('loan_review', {
+  requestId: integer('request_id')
+    .primaryKey()
+    .references(() => borrowRequest.id, { onDelete: 'cascade' }),
+  condition: bookCondition('condition').notNull(),
+  // The reader sees this too.
+  note: text('note'),
+  reviewedAt: at('reviewed_at').notNull().defaultNow(),
+  reviewedBy: text('reviewed_by').references(() => user.id, {
+    onDelete: 'set null',
+  }),
+  // How the reader put right a damaged or lost book, once they have.
+  settledAs: settledAs('settled_as'),
+  settledNote: text('settled_note'),
+  settledAt: at('settled_at'),
+  settledBy: text('settled_by').references(() => user.id, {
+    onDelete: 'set null',
+  }),
+  // What the book's owner says of it. Only counts if it is later than reviewedAt.
+  ownerAgrees: boolean('owner_agrees'),
+  ownerNote: text('owner_note'),
+  ownerAnsweredAt: at('owner_answered_at'),
+});
+
+/** What a book looked like when it was lent, and when it came back. */
+export const loanPhoto = pgTable(
+  'loan_photo',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    requestId: integer('request_id')
+      .notNull()
+      .references(() => borrowRequest.id, { onDelete: 'cascade' }),
+    stage: photoStage('stage').notNull(),
+    photoKey: text('photo_key').notNull(),
+    addedAt: at('added_at').notNull().defaultNow(),
+    addedBy: text('added_by').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+  },
+  (table) => [index('loan_photo_request_idx').on(table.requestId, table.id)],
+);
+
 /** Readers who want to hear when a book is free again. They are told once. */
 export const bookWatch = pgTable(
   'book_watch',
@@ -381,6 +470,7 @@ export const bookOffer = pgTable(
     // How a borrower can reach them, if they said.
     contact: text('contact'),
     borrowDays: smallint('borrow_days').notNull().default(30),
+    trustedOnly: boolean('trusted_only').notNull().default(false),
     readerNote: text('reader_note'),
     status: offerStatus('status').notNull().default('pending'),
     createdAt: at('created_at').notNull().defaultNow(),
@@ -420,6 +510,8 @@ export const alertSettings = pgTable('alert_settings', {
   loans: boolean('loans').notNull().default(true),
   // Only admins are sent this one.
   newBooks: boolean('new_books').notNull().default(true),
+  // The bot could not answer a reader, so a librarian has to.
+  questions: boolean('questions').notNull().default(true),
   reminderEnabled: boolean('reminder_enabled').notNull().default(true),
   reminderFrequency: reminderFrequency('reminder_frequency')
     .notNull()
@@ -448,6 +540,118 @@ export const emailLog = pgTable(
     sentAt: at('sent_at'),
   },
   (table) => [index('email_log_created_idx').on(table.createdAt)],
+);
+
+/* ------------------------------------------------------------------ */
+/* Help: common questions, the bot, and talking to librarians.         */
+/* ------------------------------------------------------------------ */
+
+/** A question the bot can answer, in words a librarian wrote. */
+export const faq = pgTable('faq', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  question: text('question').notNull(),
+  answer: text('answer').notNull(),
+  // How often it was given as an answer. The most asked are listed first.
+  asked: integer('asked').notNull().default(0),
+  // How often a reader said that it helped.
+  helped: integer('helped').notNull().default(0),
+  updatedAt: at('updated_at')
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+  updatedBy: text('updated_by').references(() => user.id, {
+    onDelete: 'set null',
+  }),
+});
+
+/**
+ * Another way of asking it: what readers typed when this was the answer they
+ * needed. This is what the bot learns. It does not say who asked.
+ */
+export const faqWording = pgTable(
+  'faq_wording',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    faqId: integer('faq_id')
+      .notNull()
+      .references(() => faq.id, { onDelete: 'cascade' }),
+    wording: text('wording').notNull(),
+    // Picked up from a reader, and not yet looked at by a librarian.
+    learned: boolean('learned').notNull().default(false),
+  },
+  (table) => [
+    uniqueIndex('faq_wording_once_idx').on(
+      table.faqId,
+      sql`lower(${table.wording})`,
+    ),
+  ],
+);
+
+/** A reader's conversation with the bot and the librarians. Each has one. */
+export const helpChat = pgTable('help_chat', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  readerId: text('reader_id')
+    .notNull()
+    .unique()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  status: helpStatus('status').notNull().default('bot'),
+  // Since when a librarian has been needed.
+  waitingSince: at('waiting_since'),
+  // The last time a librarian wrote.
+  answeredAt: at('answered_at'),
+  // When the librarians were last emailed about it, until it is settled.
+  staffToldAt: at('staff_told_at'),
+  // When the reader was emailed about an answer, until they look at it.
+  readerToldAt: at('reader_told_at'),
+});
+
+export const helpMessage = pgTable(
+  'help_message',
+  {
+    // In the order they were sent: a chat is held still while one is added.
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    chatId: integer('chat_id')
+      .notNull()
+      .references(() => helpChat.id, { onDelete: 'cascade' }),
+    sender: helpSender('sender').notNull(),
+    // Null for the bot, and for a librarian who has left.
+    authorId: text('author_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    kind: helpKind('kind').notNull().default('text'),
+    // Null for a voice note.
+    body: text('body'),
+    voiceKey: text('voice_key'),
+    voiceSeconds: smallint('voice_seconds'),
+    // The bot's: which answers it gave or suggests, as they were worded then.
+    topics: jsonb('topics').$type<{ id: number; question: string }[]>(),
+    // The bot's: the reader's message it is about.
+    aboutId: integer('about_id').references((): AnyPgColumn => helpMessage.id, {
+      onDelete: 'set null',
+    }),
+    // The bot's: whether the reader said it helped. Null until they do.
+    helped: boolean('helped'),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('help_message_chat_idx').on(table.chatId, table.id)],
+);
+
+/** Who is looking at a chat, who is typing, and how far each has read. */
+export const helpPresence = pgTable(
+  'help_presence',
+  {
+    chatId: integer('chat_id')
+      .notNull()
+      .references(() => helpChat.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    // Said again every so often while they look. Null once they leave.
+    seenAt: at('seen_at'),
+    typingAt: at('typing_at'),
+    readId: integer('read_id').notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.chatId, table.userId] })],
 );
 
 export type UserRow = typeof user.$inferSelect;

@@ -18,6 +18,13 @@ const SIZES = {
   covers: { width: 640, height: 960, fit: 'inside', withoutEnlargement: true },
   // A square from the middle, as the site shows it before it is saved.
   photos: { width: 400, height: 400, fit: 'cover' },
+  // Large enough to see a torn page.
+  'loan-photos': {
+    width: 1200,
+    height: 1200,
+    fit: 'inside',
+    withoutEnlargement: true,
+  },
 } satisfies Record<string, ResizeOptions>;
 
 type Kind = keyof typeof SIZES;
@@ -30,10 +37,8 @@ export function pictureUrl(key: string | null): string | null {
   return key ? `/api/${key}` : null;
 }
 
-@Injectable()
-export class PictureStorage {
-  private readonly logger = new Logger('Pictures');
-  private readonly s3 = new S3Client({
+export const openStorage = () =>
+  new S3Client({
     endpoint: env.AWS_ENDPOINT_URL_S3,
     region: env.AWS_REGION,
     credentials: {
@@ -43,6 +48,11 @@ export class PictureStorage {
     // Neon Object Storage puts the bucket in the path, not the host name.
     forcePathStyle: true,
   });
+
+@Injectable()
+export class PictureStorage {
+  private readonly logger = new Logger('Pictures');
+  private readonly s3 = openStorage();
 
   /**
    * Re-encodes the picture and stores it under a new name. Decoding it is also

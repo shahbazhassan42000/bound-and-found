@@ -1,8 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
-import type { ManagedRequest } from '@contract';
+import type { Condition, ManagedRequest } from '@contract';
 import { send } from '@/lib/client-api';
 import {
   clubDay,
@@ -14,10 +15,13 @@ import {
 } from '@/lib/dates';
 import { kindOf } from '@/lib/requests';
 import { useAction } from '@/lib/use-action';
+import { ConditionFields } from './condition-fields';
 import { Dialog } from './dialog';
 import { Field, FormProblem, TextArea } from './form';
+import { LoanPhotos } from './loan-photos';
 import { BackOnTheShelf, LateFrom, returnDays } from './mark-returned';
 import { WaitingForIt } from './reader-contact';
+import { TrustLabel } from './trust-label';
 
 export interface Answering {
   /**
@@ -49,6 +53,8 @@ interface Question {
   about: ReactNode;
   /** The day to bring it back by, or the day it came back. */
   date?: DateField;
+  /** The book is back, so ask how it looks. */
+  asksCondition?: ManagedRequest;
   /** Left out when there is nothing to tell the reader. */
   note?: { label: string; hint: string };
   button: string;
@@ -124,6 +130,17 @@ function aboutLending({ request, answer }: Answering): Question {
           )}
           .
         </p>
+        {reader.trust.level === 'low' && (
+          <p>
+            <TrustLabel trust={reader.trust} />
+            Books they borrowed came back late, damaged or not at all.{' '}
+            <Link href={`/manage/members/${reader.id}`} className="link">
+              See their card
+            </Link>{' '}
+            before you decide. Until that changes, they can only ask for one
+            book at a time, for up to 14 days.
+          </p>
+        )}
         {waitingBehind > 0 && (
           <p>
             {waitingBehind === 1
@@ -277,6 +294,7 @@ function aboutGivenBack({ request, answer }: Answering): Question {
       defaultValue: theirDay > range.max ? range.max : theirDay,
       hint: <LateFrom loan={request} />,
     },
+    asksCondition: request,
     button: 'Yes, it is back',
   };
 }
@@ -284,6 +302,7 @@ function aboutGivenBack({ request, answer }: Answering): Question {
 function AnswerForm({
   about,
   date,
+  asksCondition,
   note,
   button,
   path,
@@ -291,6 +310,7 @@ function AnswerForm({
 }: Question & { onClose: () => void }) {
   const router = useRouter();
   const { busy, problem, submit } = useAction();
+  const [condition, setCondition] = useState<Condition>();
   return (
     <form
       className="mt-3 flex flex-col gap-6"
@@ -302,6 +322,21 @@ function AnswerForm({
     >
       <div className="flex flex-col gap-2 text-[17px]">{about}</div>
       {date && <Field type="date" required {...date} problem={problem} />}
+      {asksCondition && (
+        <>
+          <LoanPhotos
+            loanId={asksCondition.id}
+            photos={asksCondition.photos}
+            add="back"
+            atDesk
+          />
+          <ConditionFields
+            condition={condition}
+            onChoose={setCondition}
+            problem={problem}
+          />
+        </>
+      )}
       {note && (
         <TextArea
           label={note.label}
@@ -314,7 +349,7 @@ function AnswerForm({
       <FormProblem problem={problem} />
       <div className="split">
         <button type="submit" className="btn btn-solid" disabled={busy}>
-          {button}
+          {condition === 'lost' ? 'Mark it as lost' : button}
         </button>
         <button type="button" className="btn btn-outline" onClick={onClose}>
           Go back

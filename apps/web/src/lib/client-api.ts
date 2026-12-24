@@ -14,6 +14,8 @@ export class Problem extends Error {
 
 /** Sent to the window after every change, so the bell can catch up. */
 export const CHANGED = 'library-changed';
+/** Sent when a chat moves on by itself. The bell listens to this one too. */
+export const CHAT_CHANGED = 'chat-changed';
 
 /** Better Auth words its errors for developers. These are for readers. */
 const IN_PLAIN_WORDS: Record<string, string> = {
@@ -76,7 +78,9 @@ interface Refusal {
 
 function explain(status: number, refusal: Refusal | null): string {
   if (status === 429) return 'Too many tries. Wait a minute, then try again.';
-  if (status === 413) return 'That picture is too large. Use one under 4 MB.';
+  if (status === 413) {
+    return 'That is too large to send. Use a picture under 4 MB, or a shorter recording.';
+  }
   const plain = refusal?.code && IN_PLAIN_WORDS[refusal.code];
   if (plain) return plain;
   if (status < 500 && refusal?.message) return refusal.message;

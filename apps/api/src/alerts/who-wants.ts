@@ -14,13 +14,14 @@ export const EVERYTHING_ON: AlertSettings = {
   dailyUnanswered: true,
   loans: true,
   newBooks: true,
+  questions: true,
   reminderEnabled: true,
   reminderFrequency: 'weekday',
   reminderWeekday: 1,
   reminderMonthday: 1,
 };
 
-type Alert = 'newRequests' | 'loans' | 'newBooks';
+type Alert = 'newRequests' | 'loans' | 'newBooks' | 'questions';
 
 /** True when the librarian in this row gets the alert, or has no settings. */
 export const wants = (alert: Alert) =>

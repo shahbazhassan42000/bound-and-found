@@ -96,6 +96,7 @@ export default async function ManageBooksPage({
               <p className="mt-1 text-slate">
                 <bdi>{book.ownerName}</bdi>, <bdi>{book.city.name}</bdi>. Lent
                 for {days(book.borrowDays)}.
+                {book.copies > 1 && ` One of ${book.copies} copies.`}
               </p>
             </div>
             <div className="col-start-2 sm:col-start-3 sm:max-w-[290px] sm:text-right">

@@ -49,6 +49,13 @@ export default function PrivacyPolicy() {
             about when they are back on the shelf.
           </li>
           <li>
+            <strong>How books came back:</strong> what a librarian noted about a
+            book’s condition, how it was put right if it was damaged or lost,
+            what its owner said about that, and any photos of the book that you
+            or a librarian added. We remove the place and time a phone hides in
+            a photo.
+          </li>
+          <li>
             <strong>Emails we send you:</strong> a record of each one, with its
             subject, when it was sent and whether it went through. We do not
             keep the email itself.
@@ -70,6 +77,11 @@ export default function PrivacyPolicy() {
             city the book is in, how long it can be borrowed for, how a borrower
             can reach you if you say, your note to the librarians, and what a
             librarian answered.
+          </li>
+          <li>
+            <strong>Questions you ask:</strong> your chat with the help bot and
+            the librarians, any voice notes in it, how far you have read, and
+            when you last had it open.
           </li>
         </Points>
       </Part>
@@ -131,8 +143,9 @@ export default function PrivacyPolicy() {
             <strong>Librarians and the admin</strong> can see your name, email
             address and city, your profile (but not your gender or date of
             birth, which only you see), what you have asked for and borrowed,
-            and how often you returned a book late. They need this to answer
-            requests and to get books back.
+            whether you returned it late, damaged or not at all, and what a
+            librarian wrote about that. You see the same on your own card. They
+            need this to answer requests and to get books back.
           </li>
           <li>
             <strong>Other readers</strong> cannot see your profile or what you
@@ -143,9 +156,22 @@ export default function PrivacyPolicy() {
             the reader who has their book, so they can collect and return it.
           </li>
           <li>
+            <strong>When a book comes back</strong>, its owner sees what a
+            librarian noted about it and the photos of it, but we do not tell
+            them who had it. If the owner disagrees, only librarians see what
+            they wrote.
+          </li>
+          <li>
             <strong>When you offer a book</strong>, librarians see your offer.
             Once it is on the shelf, readers in its city see your name as its
             owner. How to reach you is shown only to the reader who borrows it.
+          </li>
+          <li>
+            <strong>When you ask for help</strong>, every librarian can read and
+            listen to your chat, whether the bot or a librarian answers. While
+            you have it open, they can see that you are there and when you are
+            typing, and you can see the same of them. Other readers never see
+            your chat.
           </li>
         </Points>
       </Part>
@@ -159,13 +185,25 @@ export default function PrivacyPolicy() {
           </li>
           <li>
             To email you when a request is answered, a few days before a book is
-            due, if it is late, and when a book you asked about is back.
+            due, if it is late, when a book you asked about is back, and when a
+            loan of a book you own ends, or a librarian answers your question
+            while you are away.
             Librarians are emailed about new requests and about requests still
             waiting for an answer.
           </li>
           <li>
-            To show librarians how often you returned books late, when they
-            decide on your next request.
+            To answer your questions. The help bot is a program of our own that
+            compares your words with answers the librarians wrote. When an
+            answer helps you, it remembers how you asked, without your name, so
+            that it understands the next reader who asks the same way. Only
+            librarians see those. No AI company is involved.
+          </li>
+          <li>
+            To show librarians your standing when they decide on your next
+            request. It is worked out from how you returned books and from the
+            books of your own that you lend. If it is low, you can ask for fewer
+            books and for less time, and some owners lend a book to trusted
+            readers only.
           </li>
         </Points>
         <p>
@@ -183,7 +221,8 @@ export default function PrivacyPolicy() {
             <strong>Vercel</strong> hosts the site.
           </li>
           <li>
-            <strong>Neon</strong> keeps our database and pictures, on Amazon Web
+            <strong>Neon</strong> keeps our database, pictures and voice notes,
+            and brings new messages to an open chat, on Amazon Web
             Services computers in the United States.
           </li>
           <li>
@@ -216,7 +255,11 @@ export default function PrivacyPolicy() {
             one that remembers the city you chose before joining, for a year
           </li>
         </Points>
-        <p>There are no advertising cookies, no tracking and no analytics.</p>
+        <p>
+          There are no advertising cookies, no tracking and no analytics. We
+          count how many times each book is opened, so that the most wanted ones
+          come first, but not who opened it.
+        </p>
       </Part>
 
       <Part id="how-long" title="How long we keep it">
@@ -246,8 +289,10 @@ export default function PrivacyPolicy() {
           <li>
             Leave the club. Return any book you have, then ask a librarian or
             reply to any email from us, and the admin will remove your account.
-            That deletes your account, profile, photo, notes, open requests and
-            the record of emails we sent you.
+            That deletes your account, profile, photo, notes, open requests, the
+            photos of books you borrowed, your chat and its voice notes, and the
+            record of emails we sent you. Ways of asking a question that the bot
+            learned from you stay, without your name.
           </li>
         </Points>
       </Part>

@@ -1,13 +1,26 @@
-import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  UploadedFile,
+} from '@nestjs/common';
 import { idParam } from '../books/books.schema.js';
 import { CurrentUser, type SessionUser } from '../common/access.js';
+import { PictureUpload } from '../pictures/picture-upload.js';
 import { GivenBackService } from './given-back.service.js';
+import { LoanPhotosService } from './loan-photos.service.js';
 import { MoreTimeService } from './more-time.service.js';
 import {
   type DueDateForm,
   dueDateForm,
   type GivenBackForm,
   givenBackForm,
+  type PhotoForm,
+  photoForm,
   type RequestForm,
   requestForm,
 } from './requests.schema.js';
@@ -20,6 +33,7 @@ export class RequestsController {
     private readonly requests: RequestsService,
     private readonly moreTime: MoreTimeService,
     private readonly givenBack: GivenBackService,
+    private readonly photos: LoanPhotosService,
   ) {}
 
   @Get('requests')
@@ -80,5 +94,26 @@ export class RequestsController {
     @Param('id', { schema: idParam }) id: number,
   ) {
     return this.givenBack.cancel(reader.id, id);
+  }
+
+  /** A photo of the book as it was lent, or as it came back. */
+  @Post('requests/:id/photos')
+  @PictureUpload('photo')
+  addPhoto(
+    @CurrentUser() reader: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: photoForm }) form: PhotoForm,
+    @UploadedFile() photo?: Express.Multer.File,
+  ) {
+    return this.photos.add(reader, id, form, photo?.buffer, false);
+  }
+
+  @Delete('requests/:id/photos/:photoId')
+  removePhoto(
+    @CurrentUser() reader: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Param('photoId', { schema: idParam }) photoId: number,
+  ) {
+    return this.photos.remove(reader, id, photoId, false);
   }
 }

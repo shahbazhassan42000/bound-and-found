@@ -4,7 +4,7 @@ import type { ManagedOffer } from '@contract';
 import { BookForm } from '@/components/book-form';
 import { ReaderContact } from '@/components/reader-contact';
 import { ago, days } from '@/lib/dates';
-import { single } from '@/lib/paths';
+import { idIn } from '@/lib/paths';
 import { getCities, readIfThere, requireStaff } from '@/lib/server-api';
 import { AddBooks } from './add-books';
 
@@ -15,23 +15,22 @@ export default async function NewBookPage({
   searchParams,
 }: PageProps<'/manage/books/new'>) {
   await requireStaff();
-  const offerId = Number(single((await searchParams).offer));
-  const asked = Number.isSafeInteger(offerId) && offerId > 0;
+  const offerId = idIn((await searchParams).offer);
   const [cities, offer] = await Promise.all([
     getCities(),
-    asked ? readIfThere<ManagedOffer>(`/api/manage/offers/${offerId}`) : null,
+    offerId ? readIfThere<ManagedOffer>(`/api/manage/offers/${offerId}`) : null,
   ]);
   const names = cities.map(({ name }) => name);
 
   return (
     <div className="mx-auto w-full max-w-[640px] px-6 pt-10 pb-28">
       <Link
-        href={asked ? '/manage/requests#offers' : '/manage/books'}
+        href={offerId ? '/manage/requests#offers' : '/manage/books'}
         className="link text-[17px]"
       >
-        {asked ? 'Back to the requests' : 'Back to all books'}
+        {offerId ? 'Back to the requests' : 'Back to all books'}
       </Link>
-      {!asked ? (
+      {!offerId ? (
         <>
           <h1 className="mt-6 text-[34px]">Add a book</h1>
           <div className="mt-8">

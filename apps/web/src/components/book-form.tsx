@@ -1,12 +1,14 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { ManagedBook, ManagedOffer } from '@contract';
 import { send } from '@/lib/client-api';
 import { useAction } from '@/lib/use-action';
+import { AlreadyListed, useListed } from './already-listed';
 import { type CoverChoice, CoverPicker } from './cover-picker';
 import { Field, FormProblem } from './form';
+import { OwnerFields, ownerFromOffer } from './owner-fields';
 
 interface Props {
   /** Left out when adding a new book. */
@@ -27,18 +29,20 @@ export function BookForm({ book, previous, offer, cities, onAdded }: Props) {
   const [cover, setCover] = useState<CoverChoice>(
     book?.coverUrl ? { kind: 'saved', url: book.coverUrl } : { kind: 'none' },
   );
-  const owner = offer
-    ? {
-        ownerName: offer.reader.name,
-        ownerContact: offer.contact,
-        city: { name: offer.city },
-      }
-    : (book ?? previous);
+  const { listed, check, sayDifferent } = useListed(title, !book);
+  const noticeId = useId();
 
   return (
     <form
       className="flex flex-col gap-7"
       onSubmit={submit(async (form) => {
+        if (await check()) {
+          // Once it has been drawn. It may not have been there before.
+          requestAnimationFrame(() =>
+            document.getElementById(noticeId)?.focus(),
+          );
+          return;
+        }
         form.delete('cover-choice');
         if (cover.kind === 'own') form.set('cover', cover.picture, 'cover.jpg');
         if (cover.kind === 'found') {
@@ -54,15 +58,33 @@ export function BookForm({ book, previous, offer, cities, onAdded }: Props) {
         router.refresh();
       })}
     >
-      <Field
-        label="Title"
-        name="title"
-        required
-        maxLength={200}
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        problem={problem}
-      />
+      <div>
+        <Field
+          label="Title"
+          name="title"
+          required
+          maxLength={200}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          hint={
+            book &&
+            book.copies > 1 &&
+            `The title, author and cover change on all ${book.copies} copies of this book. The rest is about this copy.`
+          }
+          problem={problem}
+        />
+        <div id={noticeId} role="status" tabIndex={-1} className="scroll-mt-6">
+          {listed.length > 0 && (
+            <div className="pt-5">
+              <AlreadyListed
+                books={listed}
+                offerId={offer?.id}
+                onDifferent={sayDifferent}
+              />
+            </div>
+          )}
+        </div>
+      </div>
       <Field
         label="Author (optional)"
         name="author"
@@ -77,48 +99,11 @@ export function BookForm({ book, previous, offer, cities, onAdded }: Props) {
         choice={cover}
         onChoose={setCover}
       />
-      <Field
-        label="Owner’s name"
-        name="ownerName"
-        required
-        maxLength={120}
-        defaultValue={owner?.ownerName}
-        problem={problem}
-      />
-      <Field
-        label="How to reach the owner (optional)"
-        name="ownerContact"
-        maxLength={160}
-        defaultValue={owner?.ownerContact ?? ''}
-        hint="A phone number or an email. Only librarians, and the reader who has the book, can see it."
-        problem={problem}
-      />
-      <Field
-        label="City the owner lives in"
-        name="city"
-        required
-        minLength={2}
-        maxLength={60}
-        list="book-cities"
-        defaultValue={owner?.city.name}
-        hint="Readers in this city will see the book. A new city is added when you save."
-        problem={problem}
-      />
-      <datalist id="book-cities">
-        {cities.map((name) => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
-      <Field
-        label="Days it can be borrowed for"
-        name="borrowDays"
-        type="number"
-        inputMode="numeric"
-        required
-        min={1}
-        max={365}
-        defaultValue={book?.borrowDays ?? offer?.borrowDays ?? 30}
-        hint="Thirty is usual. Allow longer for a thick book."
+      <OwnerFields
+        owner={offer ? ownerFromOffer(offer) : (book ?? previous)}
+        borrowDays={book?.borrowDays ?? offer?.borrowDays ?? 30}
+        trustedOnly={book?.trustedOnly ?? offer?.trustedOnly ?? false}
+        cities={cities}
         problem={problem}
       />
       {offer && <input type="hidden" name="offerId" value={offer.id} />}

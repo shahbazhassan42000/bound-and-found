@@ -41,6 +41,7 @@ export default async function EditBookPage({
             <p className="mt-2 mb-5 text-slate">
               For a book that is not coming back. To keep one from readers for a
               while, hide it instead. Past loans stay in the history.
+              {book.copies > 1 && ' Other copies of it stay where they are.'}
             </p>
             <ConfirmButton
               label="Remove this book"

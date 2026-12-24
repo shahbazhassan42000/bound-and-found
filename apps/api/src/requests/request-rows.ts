@@ -15,11 +15,20 @@ import {
   borrowRequest,
   givenBack,
   loanExtension,
+  loanReview,
   location,
   profile,
   user,
 } from '../database/schema.js';
 import { pictureUrl } from '../pictures/picture-storage.js';
+import { toTrust, trustPoints } from '../trust/trust.js';
+import {
+  photoRows,
+  reviewColumns,
+  toManagedReview,
+  toPhotos,
+  toReview,
+} from './review-rows.js';
 
 /*
  * How requests are read, for readers and for librarians. The profile, the desk
@@ -143,6 +152,8 @@ const shared = {
     answeredAt: saidBack.respondedAt,
     librarianNote: saidBack.librarianNote,
   },
+  review: reviewColumns,
+  photos: photoRows,
 };
 
 export const selectMine = (db: Database) =>
@@ -161,6 +172,7 @@ export const selectMine = (db: Database) =>
     .innerJoin(user, eq(user.id, borrowRequest.readerId))
     .leftJoin(moreTime, isLastAsked)
     .leftJoin(saidBack, isLastSaid)
+    .leftJoin(loanReview, eq(loanReview.requestId, borrowRequest.id))
     .$dynamic();
 
 export const selectManaged = (db: Database) =>
@@ -175,6 +187,7 @@ export const selectManaged = (db: Database) =>
       readerEmail: user.email,
       readerTag: profile.tag,
       readerCityName: readerCity.name,
+      readerPoints: trustPoints(user.id),
       respondedByName: responder.name,
       firstDueAt,
       watchers,
@@ -188,6 +201,7 @@ export const selectManaged = (db: Database) =>
     .leftJoin(responder, eq(responder.id, borrowRequest.respondedBy))
     .leftJoin(moreTime, isLastAsked)
     .leftJoin(saidBack, isLastSaid)
+    .leftJoin(loanReview, eq(loanReview.requestId, borrowRequest.id))
     .$dynamic();
 
 type MyRow = Awaited<ReturnType<typeof selectMine>>[number];
@@ -226,6 +240,7 @@ function common(row: SharedRow) {
     position: row.position,
     moreTime: toMoreTime(row.moreTime),
     givenBack: toGivenBack(row.givenBack),
+    photos: toPhotos(row.photos),
   };
 }
 
@@ -241,6 +256,7 @@ const bookOf = (row: SharedRow) => ({
 export const toMyRequest = (row: MyRow): MyRequest => ({
   ...common(row),
   book: { ...bookOf(row), listed: row.listed },
+  review: toReview(row.review),
   // An owner's phone number is for the person holding their book, no one else.
   ownerContact: row.status === 'lent' ? row.ownerContact : null,
 });
@@ -253,6 +269,7 @@ const readerOf = (row: ManagedRow): PastRequest['reader'] =>
         email: row.readerEmail,
         tag: row.readerTag,
         cityName: row.readerCityName,
+        trust: toTrust(row.readerPoints),
       }
     : null;
 
@@ -265,6 +282,7 @@ export const toPastRequest = (row: ManagedRow): PastRequest => ({
     hidden: row.hidden,
   },
   reader: readerOf(row),
+  review: toManagedReview(row.review),
   respondedByName: row.respondedByName,
   queueLength: row.queueLength,
   firstDueAt: iso(row.firstDueAt),

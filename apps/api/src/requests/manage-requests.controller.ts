@@ -1,15 +1,20 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
   Post,
+  Put,
   Query,
+  UploadedFile,
 } from '@nestjs/common';
 import { idParam } from '../books/books.schema.js';
 import { CurrentUser, type SessionUser, StaffOnly } from '../common/access.js';
+import { PictureUpload } from '../pictures/picture-upload.js';
 import { GivenBackService } from './given-back.service.js';
+import { LoanPhotosService } from './loan-photos.service.js';
 import { MoreTimeService } from './more-time.service.js';
 import {
   type DeclineForm,
@@ -18,8 +23,14 @@ import {
   dueDateForm,
   type ManageQuery,
   manageQuery,
+  type PhotoForm,
+  photoForm,
   type ReturnForm,
   returnForm,
+  type ReviewForm,
+  reviewForm,
+  type SettleForm,
+  settleForm,
 } from './requests.schema.js';
 import { RequestsService } from './requests.service.js';
 
@@ -30,6 +41,7 @@ export class ManageRequestsController {
     private readonly requests: RequestsService,
     private readonly moreTime: MoreTimeService,
     private readonly givenBack: GivenBackService,
+    private readonly photos: LoanPhotosService,
   ) {}
 
   @Get()
@@ -70,6 +82,52 @@ export class ManageRequestsController {
     @Body({ schema: returnForm }) form: ReturnForm,
   ) {
     return this.requests.markReturned(librarian, id, form);
+  }
+
+  /** Says how a book came back, or corrects what was said. */
+  @Put(':id/review')
+  review(
+    @CurrentUser() librarian: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: reviewForm }) form: ReviewForm,
+  ) {
+    return this.requests.review(librarian, id, form);
+  }
+
+  /** The reader repaired or replaced it, or agreed something with its owner. */
+  @Put(':id/settled')
+  settle(
+    @CurrentUser() librarian: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: settleForm }) form: SettleForm,
+  ) {
+    return this.requests.settle(librarian, id, form);
+  }
+
+  @Delete(':id/settled')
+  unsettle(@Param('id', { schema: idParam }) id: number) {
+    return this.requests.unsettle(id);
+  }
+
+  /** A photo of the book as it was lent, or as it came back. */
+  @Post(':id/photos')
+  @PictureUpload('photo')
+  addPhoto(
+    @CurrentUser() librarian: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Body({ schema: photoForm }) form: PhotoForm,
+    @UploadedFile() photo?: Express.Multer.File,
+  ) {
+    return this.photos.add(librarian, id, form, photo?.buffer, true);
+  }
+
+  @Delete(':id/photos/:photoId')
+  removePhoto(
+    @CurrentUser() librarian: SessionUser,
+    @Param('id', { schema: idParam }) id: number,
+    @Param('photoId', { schema: idParam }) photoId: number,
+  ) {
+    return this.photos.remove(librarian, id, photoId, true);
   }
 
   @Post(':id/more-time/accept')

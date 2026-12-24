@@ -43,6 +43,34 @@
       "when": 1797927838543,
       "tag": "0005_reader_offers",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798099421041,
+      "tag": "0006_copies_and_opens",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798101347254,
+      "tag": "0007_return_remarks",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798105765489,
+      "tag": "0008_photos_settling_and_trusted_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798106980716,
+      "tag": "0009_help",
+      "breakpoints": true
     }
   ]
 }

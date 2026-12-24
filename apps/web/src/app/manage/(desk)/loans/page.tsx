@@ -3,6 +3,7 @@ import type { ManagedRequest, Page } from '@contract';
 import { AnswerRequest } from '@/components/answer-dialog';
 import { Cover } from '@/components/cover';
 import { DateSlip, OverdueLabel } from '@/components/date-slip';
+import { LoanPhotos } from '@/components/loan-photos';
 import { MarkReturned } from '@/components/mark-returned';
 import { Pager, pageOf } from '@/components/pager';
 import {
@@ -90,6 +91,13 @@ function Loan({ loan }: { loan: ManagedRequest }) {
             “{loan.librarianNote}”
           </p>
         )}
+        <LoanPhotos
+          loanId={loan.id}
+          photos={loan.photos}
+          add="lent"
+          atDesk
+          className="mt-4"
+        />
         {saysBack ? (
           <div className="mt-4">
             <p className="mb-2">

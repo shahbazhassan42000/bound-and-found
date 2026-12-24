@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { ManagedRequest } from '@contract';
+import { TrustLabel } from './trust-label';
 
 /** Who asked, and how to write to them. Their name opens their card. */
 export const ReaderContact = ({
@@ -16,6 +17,7 @@ export const ReaderContact = ({
         <bdi className="tag">{reader.tag}</bdi>{' '}
       </>
     )}
+    <TrustLabel trust={reader.trust} />
     <a href={`mailto:${reader.email}`} className="link text-[15px] break-all">
       {reader.email}
     </a>

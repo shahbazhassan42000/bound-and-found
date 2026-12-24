@@ -1,28 +1,38 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import type { BookOffer, MyRequest, WatchedBook } from '@contract';
+import type {
+  BookOffer,
+  MyRequest,
+  OwnerReturn,
+  Review,
+  WatchedBook,
+} from '@contract';
+import { AnswerReturn } from '@/components/answer-return';
 import { AskForMoreTime } from '@/components/ask-for-more-time';
 import { ConfirmButton } from '@/components/confirm-button';
 import { Cover } from '@/components/cover';
 import { DateSlip, OverdueLabel } from '@/components/date-slip';
 import { GiveBack } from '@/components/give-back';
+import { LoanPhotos } from '@/components/loan-photos';
 import { WatchButton } from '@/components/watch-button';
 import { ago, days, fullDate, spokenDate, spokenDay } from '@/lib/dates';
 import { read, requireSignedIn } from '@/lib/server-api';
+import { CAME_BACK, PUT_RIGHT } from '@/lib/trust';
 
 export const metadata: Metadata = { title: 'My requests' };
 
 /**
  * Every book someone has asked for: now, waiting, and before. And books of
- * their own they offered to lend.
+ * their own: those they offered to lend, and those that came back.
  */
 export default async function MyRequestsPage() {
   await requireSignedIn('/requests');
-  const [requests, watched, offers] = await Promise.all([
+  const [requests, watched, offers, returns] = await Promise.all([
     read<MyRequest[]>('/api/requests'),
     read<WatchedBook[]>('/api/watches'),
     read<BookOffer[]>('/api/offers'),
+    read<OwnerReturn[]>('/api/owned-returns'),
   ]);
   const loans = requests
     .filter(({ status }) => status === 'lent')
@@ -36,7 +46,7 @@ export default async function MyRequestsPage() {
     <div className="mx-auto w-full max-w-[860px] px-6 pt-11 pb-28">
       <h1 className="text-[34px]">My requests</h1>
 
-      {requests.length + watched.length + offers.length === 0 && (
+      {[requests, watched, offers, returns].every(isEmpty) && (
         <div className="mt-16 text-center">
           <p className="text-[22px]">You have not asked for a book yet</p>
           <Link href="/books" className="btn btn-solid mt-6">
@@ -77,6 +87,14 @@ export default async function MyRequestsPage() {
         </Section>
       )}
 
+      {returns.length > 0 && (
+        <Section id="back" title="Books of yours that came back">
+          {returns.map((returned) => (
+            <CameBack key={returned.requestId} returned={returned} />
+          ))}
+        </Section>
+      )}
+
       {earlier.length > 0 && (
         <Section title="Earlier requests">
           {earlier.map((request) => (
@@ -95,6 +113,8 @@ export default async function MyRequestsPage() {
   );
 }
 
+const isEmpty = (list: unknown[]) => list.length === 0;
+
 const Section = ({
   id,
   title,
@@ -109,6 +129,33 @@ const Section = ({
     <ul className="mt-5 flex flex-col gap-5">{children}</ul>
   </section>
 );
+
+/** A book of their own, and how a librarian says its loan ended. */
+function CameBack({ returned }: { returned: OwnerReturn }) {
+  const { book, review, returnedAt } = returned;
+  return (
+    <li className="card grid grid-cols-[60px_1fr] items-start gap-x-6 text-[17px]">
+      <Cover book={book} className="w-[60px]" />
+      <div>
+        <BookName book={book} />
+        <p className="mt-2">
+          {review.condition === 'lost'
+            ? `Marked as lost on ${fullDate(returnedAt)}. A librarian will help you and the borrower settle it.`
+            : `Back on ${fullDate(returnedAt)}: ${CAME_BACK[review.condition]}.`}
+          {review.settled &&
+            ` The borrower put it right: ${PUT_RIGHT[review.settled.as]}.`}
+        </p>
+        <LibrarianNote note={review.note} />
+        <LoanPhotos
+          loanId={returned.requestId}
+          photos={returned.photos}
+          className="mt-4"
+        />
+        <AnswerReturn returned={returned} />
+      </div>
+    </li>
+  );
+}
 
 /** A book of their own they offered, and what a librarian made of it. */
 function Offered({ offer }: { offer: BookOffer }) {
@@ -197,6 +244,18 @@ function Loan({ request }: { request: MyRequest }) {
           </p>
         )}
         <LibrarianNote note={request.librarianNote} />
+        {!saidBack && !request.photos.some(({ stage }) => stage === 'lent') && (
+          <p className="mt-4 text-slate">
+            Is there a mark or a torn page already? A photo now shows that it
+            was there before you.
+          </p>
+        )}
+        <LoanPhotos
+          loanId={request.id}
+          photos={request.photos}
+          add={saidBack ? 'back' : 'lent'}
+          className="mt-4"
+        />
         {saidBack ? (
           <SaidBack request={request} />
         ) : (
@@ -365,16 +424,30 @@ function Watched({ watched: { book, toldAt } }: { watched: WatchedBook }) {
 }
 
 function Earlier({ request }: { request: MyRequest }) {
-  const { status, book, respondedAt, returnedAt } = request;
+  const { status, book, respondedAt, returnedAt, review } = request;
   return (
     <li className="grid grid-cols-[60px_1fr] items-start gap-x-6 text-[17px]">
       <Cover book={book} className="w-[60px]" />
       <div>
         <BookName book={book} />
         {status === 'returned' && returnedAt && (
-          <p className="mt-1.5 text-slate">
-            Returned on {fullDate(returnedAt)}. Thank you.
-          </p>
+          <>
+            <p className="mt-1.5 text-slate">
+              {review?.condition === 'lost'
+                ? `Marked as lost on ${fullDate(returnedAt)}.`
+                : `Returned on ${fullDate(returnedAt)}. Thank you.`}
+              {review &&
+                review.condition !== 'lost' &&
+                ` It came back: ${CAME_BACK[review.condition]}.`}
+            </p>
+            <LibrarianNote note={review?.note ?? null} />
+            {review && <PutRight review={review} />}
+            <LoanPhotos
+              loanId={request.id}
+              photos={request.photos}
+              className="mt-3"
+            />
+          </>
         )}
         {status === 'cancelled' && (
           <p className="mt-1.5 text-slate">You cancelled this request.</p>
@@ -408,6 +481,30 @@ function Earlier({ request }: { request: MyRequest }) {
         )}
       </div>
     </li>
+  );
+}
+
+/** What they can do about a book that came back damaged, or not at all. */
+function PutRight({ review: { condition, settled } }: { review: Review }) {
+  if (settled) {
+    return (
+      <>
+        <p className="mt-3">
+          You put it right on {fullDate(settled.at)}: {PUT_RIGHT[settled.as]}.
+          Thank you.
+        </p>
+        <LibrarianNote note={settled.note} />
+      </>
+    );
+  }
+  if (condition !== 'damaged' && condition !== 'lost') return null;
+  return (
+    <p className="panel mt-3">
+      You can put this right.{' '}
+      {condition === 'lost' ? 'Replace it' : 'Repair or replace it'}, or agree
+      something else with its owner, then tell a librarian. Most of the points it
+      cost you come back.
+    </p>
   );
 }
 

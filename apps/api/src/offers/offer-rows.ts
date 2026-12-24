@@ -11,6 +11,7 @@ import {
   user,
 } from '../database/schema.js';
 import { pictureUrl } from '../pictures/picture-storage.js';
+import { toTrust, trustPoints } from '../trust/trust.js';
 
 /*
  * How offers are read. The reader's page, the desk and the bell all show the
@@ -32,6 +33,7 @@ const columns = {
   city: bookOffer.city,
   contact: bookOffer.contact,
   borrowDays: bookOffer.borrowDays,
+  trustedOnly: bookOffer.trustedOnly,
   readerNote: bookOffer.readerNote,
   createdAt: bookOffer.createdAt,
   respondedAt: bookOffer.respondedAt,
@@ -57,6 +59,7 @@ export const selectManagedOffers = (db: Database) =>
       readerEmail: user.email,
       readerTag: profile.tag,
       readerCityName: readerCity.name,
+      readerPoints: trustPoints(user.id),
       answeredByName: answerer.name,
     })
     .from(bookOffer)
@@ -78,6 +81,7 @@ export const toOffer = (row: OfferRow): BookOffer => ({
   city: row.city,
   contact: row.contact,
   borrowDays: row.borrowDays,
+  trustedOnly: row.trustedOnly,
   readerNote: row.readerNote,
   offeredAt: row.createdAt.toISOString(),
   answeredAt: row.respondedAt?.toISOString() ?? null,
@@ -100,6 +104,7 @@ export const toManagedOffer = (row: ManagedOfferRow): ManagedOffer => ({
     email: row.readerEmail,
     tag: row.readerTag,
     cityName: row.readerCityName,
+    trust: toTrust(row.readerPoints),
   },
   answeredByName: row.answeredByName,
 });

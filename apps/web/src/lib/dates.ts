@@ -67,11 +67,25 @@ export const pastDue = (dueAt: string) => ({
   max: clubDay(365),
 });
 
+const clockTime = format({ hour: 'numeric', minute: '2-digit', hour12: true });
+
+/** 4:05 pm, by the club's clock. */
+export const timeOfDay = (instant: string | Date) =>
+  clockTime.format(new Date(instant));
+
+/** The day a message was sent: "Today", "Yesterday" or Wednesday 20 January. */
+export function chatDay(instant: string | Date): string {
+  const day = clubDay(0, new Date(instant));
+  if (day === clubDay()) return 'Today';
+  if (day === clubDay(-1)) return 'Yesterday';
+  return spokenDate(instant);
+}
+
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
 /** "3 hours ago", "yesterday", then a date once it is old news. */
-export function ago(instant: string, now = Date.now()): string {
-  const minutes = Math.round((Date.parse(instant) - now) / 60_000);
+export function ago(instant: string | Date, now = Date.now()): string {
+  const minutes = Math.round((new Date(instant).getTime() - now) / 60_000);
   if (minutes > -1) return 'just now';
   if (minutes > -60) return relative.format(minutes, 'minute');
   const hours = Math.round(minutes / 60);

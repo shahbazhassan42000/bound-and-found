@@ -113,6 +113,16 @@ function OnShelf({ book }: { book: CatalogueBook }) {
               ]
             : STATUS[book.status]}
         </span>
+        {book.trustedOnly && (
+          <span className="block text-[15px] text-slate">
+            For trusted readers
+          </span>
+        )}
+        {book.copies > 1 && (
+          <span className="block text-[15px] text-slate">
+            {book.copies} copies
+          </span>
+        )}
       </span>
     </Link>
   );

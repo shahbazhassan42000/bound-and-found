@@ -2,12 +2,14 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import type { ManagedRequest } from '@contract';
+import type { Condition, ManagedRequest } from '@contract';
 import { send } from '@/lib/client-api';
 import { clubDay, spokenDate } from '@/lib/dates';
 import { useAction } from '@/lib/use-action';
+import { ConditionFields } from './condition-fields';
 import { Dialog } from './dialog';
 import { Field, FormProblem } from './form';
+import { LoanPhotos } from './loan-photos';
 
 /** Puts a book back on the shelf, once it really is back. */
 export function MarkReturned({ loan }: { loan: ManagedRequest }) {
@@ -31,6 +33,13 @@ export function MarkReturned({ loan }: { loan: ManagedRequest }) {
           </>
         }
       >
+        <LoanPhotos
+          loanId={loan.id}
+          photos={loan.photos}
+          add="back"
+          atDesk
+          className="mt-4"
+        />
         <ReturnForm loan={loan} onClose={close} />
       </Dialog>
     </>
@@ -46,9 +55,10 @@ function ReturnForm({
 }) {
   const router = useRouter();
   const { busy, problem, submit } = useAction();
+  const [condition, setCondition] = useState<Condition>();
   return (
     <form
-      className="mt-3 flex flex-col gap-6"
+      className="mt-5 flex flex-col gap-6"
       onSubmit={submit(async (form) => {
         await send(
           'POST',
@@ -59,11 +69,18 @@ function ReturnForm({
         router.refresh();
       })}
     >
-      <p className="text-[17px]">
-        <BackOnTheShelf loan={loan} />
-      </p>
+      {condition !== 'lost' && (
+        <p className="text-[17px]">
+          <BackOnTheShelf loan={loan} />
+        </p>
+      )}
+      <ConditionFields
+        condition={condition}
+        onChoose={setCondition}
+        problem={problem}
+      />
       {/* Late returns go on the reader's card, so the day has to be right. */}
-      {loan.overdue && loan.dueAt && loan.respondedAt && (
+      {condition !== 'lost' && loan.overdue && loan.dueAt && loan.respondedAt && (
         <Field
           label="Which day did it come back?"
           name="returnedOn"
@@ -78,7 +95,7 @@ function ReturnForm({
       <FormProblem problem={problem} />
       <div className="split">
         <button type="submit" className="btn btn-solid" disabled={busy}>
-          Yes, it is back
+          {condition === 'lost' ? 'Mark it as lost' : 'Yes, it is back'}
         </button>
         <button type="button" className="btn btn-outline" onClick={onClose}>
           Not yet

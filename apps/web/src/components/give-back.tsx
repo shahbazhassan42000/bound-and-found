@@ -8,6 +8,7 @@ import { clubDay } from '@/lib/dates';
 import { useAction } from '@/lib/use-action';
 import { Dialog } from './dialog';
 import { Field, FormProblem } from './form';
+import { LoanPhotos } from './loan-photos';
 
 /**
  * A reader saying they gave a book back. It stays on loan to them until a
@@ -34,6 +35,15 @@ export function GiveBack({ request }: { request: MyRequest }) {
           </>
         }
       >
+        <p className="mt-3 text-[17px]">
+          A photo of the book as you gave it back shows what state it was in.
+        </p>
+        <LoanPhotos
+          loanId={request.id}
+          photos={request.photos}
+          add="back"
+          className="mt-3"
+        />
         <GiveBackForm request={request} onClose={close} />
       </Dialog>
     </>
@@ -52,7 +62,7 @@ function GiveBackForm({
   const { book, moreTime, respondedAt } = request;
   return (
     <form
-      className="mt-3 flex flex-col gap-6"
+      className="mt-6 flex flex-col gap-6"
       onSubmit={submit(async (form) => {
         await send(
           'POST',

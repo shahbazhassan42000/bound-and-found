@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { Field, FormProblem, TextArea } from '@/components/form';
+import { TrustedOnly } from '@/components/owner-fields';
 import { send } from '@/lib/client-api';
 import { useAction } from '@/lib/use-action';
 
@@ -74,6 +75,7 @@ export function OfferForm({ city, contact, cities }: Props) {
         hint="Thirty is usual. Allow longer for a thick book."
         problem={problem}
       />
+      <TrustedOnly />
       <TextArea
         label="Anything else (optional)"
         name="note"

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import type { Member, ReturnRecord, Role } from '@contract';
+import type { Member, ReturnRecord, Role, Trust } from '@contract';
 import { days, monthDate } from '@/lib/dates';
+import { CAME_BACK, PUT_RIGHT, TRUST } from '@/lib/trust';
 import { Portrait } from './portrait';
 
 export const ROLES: Record<Role, string> = {
@@ -56,8 +57,17 @@ export function MemberCard({ member, heading: Name }: Props) {
             <Fact name="Email">
               <a href={`mailto:${email}`}>{email}</a>
             </Fact>
+            <Fact name="Standing">
+              <Standing {...member.trust} />
+            </Fact>
+            <Fact name="Lends">
+              {member.booksLent > 0 &&
+                (member.booksLent === 1
+                  ? '1 book of their own'
+                  : `${member.booksLent} books of their own`)}
+            </Fact>
             <Fact name="Returns">
-              {returns.returned + returns.overdue > 0 && (
+              {returns.returned + returns.overdue + returns.lost > 0 && (
                 <Returns {...returns} />
               )}
             </Fact>
@@ -68,8 +78,30 @@ export function MemberCard({ member, heading: Name }: Props) {
   );
 }
 
+/** Points come from how books came back, and from lending books of their own. */
+function Standing({ level, points }: Trust) {
+  return (
+    <>
+      {level === 'low' ? (
+        <span className="label-late">{TRUST.low}</span>
+      ) : (
+        TRUST[level]
+      )}
+      {level !== 'new' && `, ${points} ${points === 1 ? 'point' : 'points'}`}
+    </>
+  );
+}
+
 /** How they have done with the books they borrowed, and which came back late. */
-function Returns({ returned, late, overdue, lateReturns }: ReturnRecord) {
+function Returns({
+  returned,
+  late,
+  overdue,
+  lateReturns,
+  good,
+  lost,
+  remarks,
+}: ReturnRecord) {
   const older = late - lateReturns.length;
   return (
     <>
@@ -92,6 +124,34 @@ function Returns({ returned, late, overdue, lateReturns }: ReturnRecord) {
             </li>
           ))}
           {older > 0 && <li className="mt-1">and {older} before that</li>}
+        </ul>
+      )}
+      {good > 0 && (
+        <p>
+          {good} {CAME_BACK.good}
+        </p>
+      )}
+      {lost > 0 && (
+        <p>
+          <span className="label-late">
+            {lost === 1 ? '1 book lost' : `${lost} books lost`}
+          </span>
+        </p>
+      )}
+      {remarks.length > 0 && (
+        <ul className="mb-1 text-[16px] leading-snug text-slate">
+          {remarks.map(({ requestId, title, condition, note, settled, returnedAt }) => (
+            <li key={requestId} className="mt-1">
+              <bdi>{title}</bdi>, {CAME_BACK[condition]} in{' '}
+              {monthDate(returnedAt)}
+              {note && (
+                <>
+                  : “<bdi>{note}</bdi>”
+                </>
+              )}
+              {settled && `. Put right: ${PUT_RIGHT[settled.as]}`}
+            </li>
+          ))}
         </ul>
       )}
     </>

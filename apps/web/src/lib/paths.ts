@@ -47,6 +47,12 @@ export function single(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value)?.trim() ?? '';
 }
 
+/** A number that names something in an address, or null when it is not one. */
+export function idIn(value: string | string[] | undefined): number | null {
+  const id = Number(single(value));
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 /** A choice in an address, or empty when it is not one of ours. */
 export const oneOf = <K extends string>(
   choices: Record<K, string>,

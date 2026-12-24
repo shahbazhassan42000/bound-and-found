@@ -14,6 +14,7 @@ import {
   user,
 } from '../database/schema.js';
 import { pictureUrl } from '../pictures/picture-storage.js';
+import { toTrust, trustPoints } from '../trust/trust.js';
 
 const PAGE_SIZE = 30;
 
@@ -75,6 +76,7 @@ export class ReadersService {
           tag: profile.tag,
           cityName: location.name,
           onHold: sql<boolean>`${user.haltedAt} is not null`,
+          points: trustPoints(user.id),
           borrowed: theirs(sql`theirs.status in ('lent', 'returned')`),
           waiting: theirs(sql`theirs.status = 'pending'`),
         })
@@ -94,8 +96,9 @@ export class ReadersService {
 
     const loans = await this.loansOf(people.map(({ id }) => id));
     return {
-      items: people.map(({ photoKey, ...person }) => ({
+      items: people.map(({ photoKey, points, ...person }) => ({
         ...person,
+        trust: toTrust(points),
         photoUrl: pictureUrl(photoKey),
         loans: loans.get(person.id) ?? [],
       })),

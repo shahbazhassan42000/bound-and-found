@@ -1,24 +1,34 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import { ageOn, clubClock } from '../common/dates.js';
 import type { Member, MyProfile, ReturnRecord } from '../contract.js';
 import type { Database } from '../database/client.js';
 import { InjectDatabase } from '../database/database.module.js';
 import {
   book,
+  bookOffer,
   borrowRequest,
+  loanReview,
   location,
   profile,
   user,
 } from '../database/schema.js';
 import { PictureStorage, pictureUrl } from '../pictures/picture-storage.js';
 import { daysLate } from '../requests/loan-dates.js';
+import { reviewColumns, toReview } from '../requests/review-rows.js';
+import { toTrust, trustPoints } from '../trust/trust.js';
 import type { ProfileForm } from './profile.schema.js';
 
 const LATE_RETURNS_LISTED = 5;
+const REMARKS_LISTED = 5;
 
-const isLateReturn = sql`(
+/** Needs `loanReview` joined. A lost book has not been brought back. */
+const isBack = sql`(
   ${borrowRequest.status} = 'returned'
+  and ${loanReview.condition} is distinct from 'lost'
+)`;
+const isLateReturn = sql`(
+  ${isBack}
   and ${borrowRequest.returnedAt} > ${borrowRequest.dueAt}
 )`;
 
@@ -90,18 +100,27 @@ export class ProfilesService {
         address: profile.address,
         gender: profile.gender,
         birthDate: profile.birthDate,
+        points: trustPoints(user.id),
+        booksLent: sql<number>`(
+          select count(*)::int from ${bookOffer} offered
+          inner join ${book} theirs on theirs.id = offered.book_id
+          where offered.reader_id = ${user.id}
+            and offered.status = 'listed'
+            and theirs.removed_at is null
+        )`,
       })
       .from(user)
       .leftJoin(profile, eq(profile.userId, user.id))
       .leftJoin(location, eq(location.id, user.locationId))
       .where(eq(user.id, id));
     if (!row) throw new NotFoundException('That person is not in the club');
-    const { photoKey, joinedAt, gender, birthDate, ...rest } = row;
+    const { photoKey, joinedAt, gender, birthDate, points, ...rest } = row;
     const member: Member = {
       ...rest,
       joinedAt: joinedAt.toISOString(),
       photoUrl: pictureUrl(photoKey),
       returns: await this.returns(id),
+      trust: toTrust(points),
     };
     return { member, gender, birthDate };
   }
@@ -111,16 +130,19 @@ export class ProfilesService {
     const theirs = eq(borrowRequest.readerId, readerId);
     const count = (condition: SQL) =>
       sql<number>`count(*) filter (where ${condition})::int`;
-    const [[counts], late] = await Promise.all([
+    const [[counts], late, remarks] = await Promise.all([
       this.db
         .select({
-          returned: count(sql`${borrowRequest.status} = 'returned'`),
+          returned: count(isBack),
           late: count(isLateReturn),
           overdue: count(
             sql`${borrowRequest.status} = 'lent' and ${borrowRequest.dueAt} < now()`,
           ),
+          good: count(sql`${loanReview.condition} = 'good'`),
+          lost: count(sql`${loanReview.condition} = 'lost'`),
         })
         .from(borrowRequest)
+        .leftJoin(loanReview, eq(loanReview.requestId, borrowRequest.id))
         .where(theirs),
       this.db
         .select({
@@ -131,16 +153,40 @@ export class ProfilesService {
         })
         .from(borrowRequest)
         .innerJoin(book, eq(book.id, borrowRequest.bookId))
+        .leftJoin(loanReview, eq(loanReview.requestId, borrowRequest.id))
         .where(and(theirs, isLateReturn))
         .orderBy(desc(borrowRequest.returnedAt), desc(borrowRequest.id))
         .limit(LATE_RETURNS_LISTED),
+      this.db
+        .select({
+          requestId: borrowRequest.id,
+          title: book.title,
+          review: reviewColumns,
+          returnedAt: borrowRequest.returnedAt,
+        })
+        .from(borrowRequest)
+        .innerJoin(book, eq(book.id, borrowRequest.bookId))
+        .innerJoin(loanReview, eq(loanReview.requestId, borrowRequest.id))
+        .where(
+          and(
+            theirs,
+            inArray(loanReview.condition, ['worn', 'damaged', 'lost']),
+          ),
+        )
+        .orderBy(desc(borrowRequest.returnedAt), desc(borrowRequest.id))
+        .limit(REMARKS_LISTED),
     ]);
     return {
-      ...(counts ?? { returned: 0, late: 0, overdue: 0 }),
+      ...(counts ?? { returned: 0, late: 0, overdue: 0, good: 0, lost: 0 }),
       lateReturns: late.map(({ dueAt, returnedAt, ...rest }) => ({
         ...rest,
         returnedAt: returnedAt!.toISOString(),
         daysLate: daysLate(dueAt!, returnedAt),
+      })),
+      remarks: remarks.map(({ returnedAt, review, ...rest }) => ({
+        ...rest,
+        ...toReview(review)!,
+        returnedAt: returnedAt!.toISOString(),
       })),
     };
   }

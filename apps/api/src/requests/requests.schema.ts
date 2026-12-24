@@ -29,10 +29,45 @@ export type DueDateForm = z.infer<typeof dueDateForm>;
 export const declineForm = z.object({ note });
 export type DeclineForm = z.infer<typeof declineForm>;
 
-/** Left out, or with no form at all, the book came back just now. */
+const condition = z.enum(
+  ['good', 'worn', 'damaged', 'lost'],
+  'Say what condition it is in',
+);
+
+/** What a librarian says of how a book came back. */
+export const reviewForm = z.object({ condition, note });
+export type ReviewForm = z.infer<typeof reviewForm>;
+
+/** How a reader put right a book they damaged or lost. */
+export const settleForm = z.object({
+  as: z.enum(['repaired', 'replaced', 'agreed'], 'Say how it was put right'),
+  note,
+});
+export type SettleForm = z.infer<typeof settleForm>;
+
+/** An owner on what a librarian said of their book. */
+export const ownerAnswerForm = z
+  .object({ agrees: z.boolean('Say whether that is right'), note })
+  .refine(({ agrees, note }) => agrees || note, {
+    path: ['note'],
+    message: 'Tell the librarians what is wrong',
+  });
+export type OwnerAnswerForm = z.infer<typeof ownerAnswerForm>;
+
+export const photoForm = z.object({ stage: z.enum(['lent', 'back']) });
+export type PhotoForm = z.infer<typeof photoForm>;
+
+/**
+ * With no day, or with no form at all, the book came back just now. Its condition
+ * can be added later.
+ */
 export const returnForm = z
-  .object({ returnedOn: z.iso.date('Choose the day it came back').optional() })
-  .default({});
+  .object({
+    returnedOn: z.iso.date('Choose the day it came back').optional(),
+    condition: condition.optional(),
+    note,
+  })
+  .prefault({});
 export type ReturnForm = z.infer<typeof returnForm>;
 
 /** The day a reader says they gave a book back. */

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 /** The day the privacy policy and the terms last changed. */
-const CHANGED = { iso: '2026-12-22', text: '22 December 2026' };
+const CHANGED = { iso: '2026-12-24', text: '24 December 2026' };
 
 const OTHER = {
   privacy: { href: '/terms', name: 'terms of service' },

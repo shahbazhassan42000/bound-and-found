@@ -156,6 +156,21 @@ export function ChoiceChip({
   );
 }
 
+/** One thing to say yes to, with what it means. */
+export const CheckBox = ({
+  label,
+  hint,
+  ...input
+}: ComponentProps<'input'> & { label: string; hint: string }) => (
+  <label className="grid grid-cols-[26px_1fr] items-start gap-x-4">
+    <input type="checkbox" {...input} className="mt-0.5 size-6" />
+    <span>
+      <span className="block font-hand text-[21px] leading-snug">{label}</span>
+      <span className="mt-0.5 block text-[15px] text-slate">{hint}</span>
+    </span>
+  </label>
+);
+
 /** A quiet word that something worked. Read aloud when it appears. */
 export const Saved = ({
   shown,

@@ -561,6 +561,124 @@ export const givenBackNotYet = (input: {
     action: YOUR_BOOKS,
   });
 
+/** A book came back damaged, or not at all. It is on their card now. */
+export const returnRemark = (input: {
+  book: { title: string; author: string | null };
+  reader: Person;
+  condition: 'damaged' | 'lost';
+  librarianNote: string | null;
+  librarianName: string;
+}) => {
+  const how = input.condition === 'lost' ? 'was lost' : 'came back damaged';
+  return compose({
+    kind: 'return-remark',
+    subject: `A remark about ${input.book.title}`,
+    heading: `${input.book.title} ${how}`,
+    body: [
+      `Hello ${firstName(input.reader.name)}, ${input.librarianName} noted that ${bookLine(input.book)} ${how} after you borrowed it. This is on your member card, where librarians see it when you ask for a book.`,
+      'If that is not right, reply to this email and a librarian can change it.',
+      'You can put it right: repair or replace it, or agree something else with its owner. Then tell a librarian, and most of the points it cost you come back.',
+      'Bringing books back on time and in good condition builds trust again, and so does lending a book of your own.',
+    ],
+    quote: input.librarianNote
+      ? { from: input.librarianName, text: input.librarianNote }
+      : undefined,
+    action: { label: 'See your card', path: '/profile' },
+  });
+};
+
+const PUT_RIGHT = {
+  repaired: 'you repaired it',
+  replaced: 'you replaced it',
+  agreed: 'you settled it with its owner',
+};
+
+/** They repaired or replaced a book that came back damaged, or not at all. */
+export const remarkSettled = (input: {
+  book: { title: string; author: string | null };
+  reader: Person;
+  as: keyof typeof PUT_RIGHT;
+  librarianNote: string | null;
+  librarianName: string;
+}) =>
+  compose({
+    kind: 'remark-settled',
+    subject: `Thank you for putting ${input.book.title} right`,
+    heading: `Thank you, ${firstName(input.reader.name)}`,
+    body: [
+      `${input.librarianName} noted that ${PUT_RIGHT[input.as]}: ${bookLine(input.book)}. Your card says so now, and most of the points it cost you are back.`,
+    ],
+    quote: input.librarianNote
+      ? { from: input.librarianName, text: input.librarianNote }
+      : undefined,
+    action: { label: 'See your card', path: '/profile' },
+  });
+
+const FOR_THE_OWNER = {
+  good: 'It came back in good condition.',
+  worn: 'It came back with small marks or wear.',
+  damaged: 'It came back damaged.',
+  lost: 'It was lost while it was on loan. A librarian will help you and the borrower settle it.',
+};
+
+/** To a book's owner, once its loan is over. It never says who had it. */
+export const bookBackToOwner = (input: {
+  book: { title: string; author: string | null };
+  owner: Person;
+  /** Null if nobody has said. */
+  condition: keyof typeof FOR_THE_OWNER | null;
+  librarianNote: string | null;
+  librarianName: string;
+}) => {
+  const { condition, book } = input;
+  const isLost = condition === 'lost';
+  return compose({
+    kind: 'owner-book-back',
+    subject: isLost
+      ? `About your book, ${book.title}`
+      : `Your book ${book.title} is back`,
+    heading: isLost
+      ? `${book.title} was lost`
+      : `${book.title} is back from its loan`,
+    body: [
+      `Hello ${firstName(input.owner.name)}, ${input.librarianName} noted how the loan of your book, ${bookLine(book)}, ended.${condition ? ` ${FOR_THE_OWNER[condition]}` : ''}`,
+      ...(condition
+        ? ['Is that right? Tell us, and if it is not, a librarian will look again.']
+        : ['If anything is wrong with it, reply to this email.']),
+    ],
+    quote: input.librarianNote
+      ? { from: input.librarianName, text: input.librarianNote }
+      : undefined,
+    action: condition
+      ? { label: 'Say whether that is right', path: '/requests#back' }
+      : YOUR_BOOKS,
+  });
+};
+
+/** To librarians, when an owner says a book did not come back as they said. */
+export const ownerDisagrees = (input: {
+  book: { title: string; author: string | null };
+  owner: Person;
+  condition: 'good' | 'worn' | 'damaged' | 'lost';
+  note: string | null;
+}) =>
+  compose({
+    kind: 'owner-disagrees',
+    subject: `${input.owner.name} disagrees about ${input.book.title}`,
+    heading: 'An owner disagrees with a remark',
+    body: [
+      `${input.owner.name} says their book did not come back as a librarian noted. Check with them, then correct the remark or save it again as it is.`,
+    ],
+    facts: [
+      ['Book', bookLine(input.book)],
+      ['Noted as', input.condition],
+      ['Owner', `${input.owner.name}, ${input.owner.email}`],
+    ],
+    quote: input.note ? { from: input.owner.name, text: input.note } : undefined,
+    action: { label: 'Look at it', path: '/manage/requests#disputes' },
+    alert: true,
+  });
+
 /* ---------------------------------------------------------------- */
 /* A reader's own books                                              */
 /* ---------------------------------------------------------------- */
@@ -800,4 +918,54 @@ export const scheduledReminder = (
     list: waitingList(requests),
     action: { label: 'Answer requests', path: '/manage/requests' },
     alert: true,
+  });
+
+/* ---------------------------------------------------------------- */
+/* Help                                                              */
+/* ---------------------------------------------------------------- */
+
+/** To librarians, when the bot could not answer a reader. */
+export const questionWaiting = (input: {
+  reader: Person;
+  /** Null for a voice note. */
+  text: string | null;
+  chatId: number;
+}) =>
+  compose({
+    kind: 'question-waiting',
+    subject: `${input.reader.name} has a question`,
+    heading: `${input.reader.name} has a question for a librarian`,
+    body: [
+      input.text
+        ? 'The help bot had no answer to this, so they are waiting for one of you.'
+        : 'They sent a voice note, which the help bot cannot answer. Open the chat to listen to it.',
+    ],
+    quote: input.text
+      ? { from: input.reader.name, text: input.text }
+      : undefined,
+    action: { label: 'Answer them', path: `/manage/help/${input.chatId}` },
+    closing:
+      'The chat shows if another librarian is already looking at it or typing.',
+    alert: true,
+  });
+
+/** To the reader, when a librarian answers while they are away. */
+export const questionAnswered = (input: {
+  reader: Person;
+  librarianName: string;
+  text: string | null;
+}) =>
+  compose({
+    kind: 'question-answered',
+    subject: 'A librarian answered your question',
+    heading: `${firstName(input.reader.name)}, you have an answer`,
+    body: [
+      input.text
+        ? `${input.librarianName} wrote back about your question.`
+        : `${input.librarianName} sent you a voice note about your question.`,
+    ],
+    quote: input.text
+      ? { from: input.librarianName, text: input.text }
+      : undefined,
+    action: { label: 'Open the chat', path: '/help#chat' },
   });

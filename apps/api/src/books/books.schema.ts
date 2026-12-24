@@ -27,6 +27,8 @@ export const bookForm = z.object({
     .min(1, 'Allow at least 1 day')
     .max(365, 'Allow at most 365 days')
     .default(30),
+  /** Its owner lends it to trusted readers only. Left out, to anyone. */
+  trustedOnly: z.stringbool().default(false),
   /** A suggested cover to copy. An uploaded file wins over this. */
   coverUrl: z
     .union([z.literal(''), z.url().max(1000)])
@@ -46,6 +48,25 @@ export const newBookForm = bookForm.extend({
     .transform((value) => value || undefined),
 });
 export type NewBookForm = z.infer<typeof newBookForm>;
+
+/**
+ * Another copy of a book that is already listed. What the book is comes from the
+ * copy that is there, so this only says whose it is.
+ */
+export const copyForm = newBookForm.pick({
+  ownerName: true,
+  ownerContact: true,
+  city: true,
+  borrowDays: true,
+  trustedOnly: true,
+  offerId: true,
+});
+export type CopyForm = z.infer<typeof copyForm>;
+
+export const titleQuery = z.object({
+  title: z.string().trim().min(1).max(200),
+});
+export type TitleQuery = z.infer<typeof titleQuery>;
 
 const status = z.enum(['available', 'requested', 'lent']);
 

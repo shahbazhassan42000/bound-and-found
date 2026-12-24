@@ -77,6 +77,12 @@ export function AlertsForm({ settings, isAdmin }: Props) {
             onChange={(newRequests) => change({ newRequests })}
           />
           <Switch
+            label="A reader asks something the help bot cannot answer"
+            hint="As soon as it happens, unless a librarian is already in the chat."
+            checked={draft.questions}
+            onChange={(questions) => change({ questions })}
+          />
+          <Switch
             label="A request has waited more than 24 hours"
             hint="One email a day, for as long as any request is still waiting."
             checked={draft.dailyUnanswered}

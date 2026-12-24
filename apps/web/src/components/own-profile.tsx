@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { Member, MyProfile } from '@contract';
@@ -65,6 +66,17 @@ export function OwnProfile({ profile: fromPage, heading, google }: Props) {
         {isBare &&
           !draft &&
           ' Add a photo, a member tag or a few words about yourself.'}
+      </p>
+      <p className="hint">
+        Your standing goes up when you bring books back on time and in good
+        condition, and when you{' '}
+        <Link href="/books/offer" className="link">
+          lend a book of your own
+        </Link>
+        . It goes down when a book is late, damaged or lost. If you repair or
+        replace a book, or a remark is not right, tell a librarian.
+        {profile.trust.level === 'low' &&
+          ' While it is low, you can ask for one book at a time, for up to 14 days.'}
       </p>
       {draft ? (
         <ProfileForm

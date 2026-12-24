@@ -5,6 +5,7 @@ import { ROLES } from '@/components/member-card';
 import { Pager, pageOf } from '@/components/pager';
 import { Portrait } from '@/components/portrait';
 import { Search } from '@/components/search';
+import { TrustLabel } from '@/components/trust-label';
 import { timeLeft } from '@/lib/dates';
 import { oneOf, single, withQuery } from '@/lib/paths';
 import { read, requireStaff } from '@/lib/server-api';
@@ -77,6 +78,7 @@ function Reader({ reader }: { reader: ReaderSummary }) {
             <bdi>{reader.name}</bdi>
           </Link>{' '}
           {tag && <bdi className="tag">{tag}</bdi>}{' '}
+          <TrustLabel trust={reader.trust} />
           {reader.onHold && <span className="label-note">On hold</span>}
         </h2>
         <p className="break-all text-slate">{reader.email}</p>

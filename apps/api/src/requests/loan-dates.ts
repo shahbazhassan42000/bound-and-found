@@ -7,7 +7,7 @@ import {
   endOfClubDay,
 } from '../common/dates.js';
 
-const LONGEST_LOAN_DAYS = 365;
+export const LONGEST_LOAN_DAYS = 365;
 
 /**
  * The end of the day a book is to be back by. More time has to be later than

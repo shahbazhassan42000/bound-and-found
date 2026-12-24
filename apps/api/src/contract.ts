@@ -14,6 +14,9 @@ export type MoreTimeStatus = 'pending' | 'granted' | 'declined';
 
 export type GivenBackStatus = 'pending' | 'confirmed' | 'declined';
 
+/** How a book came back. `lost` ones did not. */
+export type Condition = 'good' | 'worn' | 'damaged' | 'lost';
+
 /** `listed` offers are books on the shelf now. */
 export type OfferStatus = 'pending' | 'listed' | 'declined';
 
@@ -62,11 +65,75 @@ export interface Member {
   phone: string | null;
   address: string | null;
   returns: ReturnRecord;
+  trust: Trust;
+  /** Books of their own that the club has to lend. */
+  booksLent: number;
+}
+
+/**
+ * How far to trust someone with a book, from how they returned others and from
+ * lending their own. `new` means there is nothing to go by yet.
+ */
+export interface Trust {
+  level: 'new' | 'low' | 'good' | 'trusted';
+  points: number;
+}
+
+/** How a reader put right a book that was damaged or lost. */
+export type SettledAs = 'repaired' | 'replaced' | 'agreed';
+
+/** What a librarian said of a book once its loan was over. */
+export interface Review {
+  condition: Condition;
+  note: string | null;
+  /** Null for a damaged or lost book that has not been put right. */
+  settled: { as: SettledAs; note: string | null; at: string } | null;
+}
+
+/** What a book's owner says of how it came back. */
+export interface OwnerAnswer {
+  agrees: boolean;
+  note: string | null;
+  at: string;
+}
+
+/** At the desk, with the owner's answer. The reader is not shown that. */
+export interface ManagedReview extends Review {
+  owner: OwnerAnswer | null;
+}
+
+/** A photo of a book on one loan. */
+export interface LoanPhoto {
+  id: number;
+  url: string;
+  /** From when it was lent, or from when it came back. */
+  stage: 'lent' | 'back';
+  addedAt: string;
+  /** The reader added it. If not, a librarian did. */
+  byReader: boolean;
+}
+
+/** A book of someone's own that was lent and came back. Never says who had it. */
+export interface OwnerReturn {
+  requestId: number;
+  book: {
+    id: number;
+    title: string;
+    author: string | null;
+    coverUrl: string | null;
+    cityName: string;
+  };
+  lentAt: string;
+  returnedAt: string;
+  review: Review;
+  /** Null until they answer, and again if a librarian changes the remark. */
+  answer: OwnerAnswer | null;
+  photos: LoanPhoto[];
 }
 
 /** How someone has done with the books they borrowed. */
 export interface ReturnRecord {
-  /** Books they have brought back. */
+  /** Books they have brought back. Lost ones are not among them. */
   returned: number;
   /** How many of those came back after the day they were due. */
   late: number;
@@ -74,6 +141,17 @@ export interface ReturnRecord {
   overdue: number;
   /** The late ones, newest first. Older ones are counted but not listed. */
   lateReturns: LateReturn[];
+  /** How many a librarian found in good condition. */
+  good: number;
+  lost: number;
+  /** Books that came back worn or damaged, or were lost. The newest few. */
+  remarks: Remark[];
+}
+
+export interface Remark extends Review {
+  requestId: number;
+  title: string;
+  returnedAt: string;
 }
 
 export interface LateReturn {
@@ -121,15 +199,31 @@ export interface CatalogueBook {
   myRequest: { id: number; status: 'pending' | 'lent' } | null;
   /** This reader has asked to be told when it is back. */
   watching: boolean;
+  /** How many copies of it are on the shelves in its city. */
+  copies: number;
+  /** Its owner lends it to trusted readers only. */
+  trustedOnly: boolean;
 }
 
 /** One book's own page, with when it was out before. Never with whom. */
 export interface BookPage extends CatalogueBook {
-  /** The reader offered it to the club: it is their own book. */
+  /** It is their own book. */
   yours: boolean;
+  /** What this reader can ask for, going by how far they are trusted. */
+  terms: {
+    /** The longest they can ask to have it for. */
+    maxDays: number;
+    /** Why they cannot ask for it at all, if they cannot. */
+    barrier: 'trusted_only' | 'one_at_a_time' | null;
+  };
   timesLent: number;
   /** The last few times, newest first. */
   outings: Outing[];
+  /** Other copies on the shelves in the reader's city. Free ones come first. */
+  otherCopies: Pick<
+    CatalogueBook,
+    'id' | 'ownerName' | 'status' | 'myRequest'
+  >[];
 }
 
 export interface Outing {
@@ -151,6 +245,10 @@ export interface ManagedBook {
   status: BookStatus;
   /** Kept off the shelves, so readers cannot find it or ask for it. */
   hidden: boolean;
+  /** Its owner lends it to trusted readers only. */
+  trustedOnly: boolean;
+  /** How many copies the library has, in every city, with this one. */
+  copies: number;
   waiting: number;
   loan: {
     requestId: number;
@@ -186,6 +284,9 @@ export interface Loan {
   returnedAt: string | null;
   /** How many days past its date it came back, or is by now. */
   daysLate: number;
+  /** Null while it is out, or if nobody has said. */
+  review: ManagedReview | null;
+  photos: LoanPhoto[];
 }
 
 /** Someone who borrows, as the desk's list of readers shows them. */
@@ -197,6 +298,7 @@ export interface ReaderSummary extends PersonName {
   cityName: string | null;
   /** An admin is keeping them out for now. */
   onHold: boolean;
+  trust: Trust;
   /** Every book they have been lent, with the ones they have now. */
   borrowed: number;
   /** Requests of theirs that nobody has answered. */
@@ -291,6 +393,9 @@ export interface MyRequest {
   overdue: boolean;
   /** Place in the queue while pending. 1 is next. */
   position: number | null;
+  /** How it came back, if a librarian has said. */
+  review: Review | null;
+  photos: LoanPhoto[];
   /** How to reach the owner. Only while the book is on loan to this reader. */
   ownerContact: string | null;
   /** The last time they asked to keep it longer, if they have. */
@@ -319,6 +424,7 @@ export interface ManagedRequest {
     email: string;
     tag: string | null;
     cityName: string | null;
+    trust: Trust;
   };
   requestedDays: number;
   readerNote: string | null;
@@ -338,6 +444,9 @@ export interface ManagedRequest {
   givenBack: GivenBack | null;
   /** The day it was due at first, if it has been given more time since. */
   firstDueAt: string | null;
+  /** How it came back, if a librarian has said. */
+  review: ManagedReview | null;
+  photos: LoanPhoto[];
   /** Readers who will be told when it is back, while it is on loan. */
   watchers: number;
 }
@@ -361,6 +470,8 @@ export interface BookOffer {
   /** How a borrower can reach them, if they said. */
   contact: string | null;
   borrowDays: number;
+  /** They only want to lend it to trusted readers. */
+  trustedOnly: boolean;
   readerNote: string | null;
   offeredAt: string;
   answeredAt: string | null;
@@ -386,10 +497,14 @@ export interface RequestCounts {
   overdue: number;
   /** Books readers have offered to lend, without an answer. */
   offers: number;
+  /** Owners who say a book did not come back as a librarian said. */
+  disputes: number;
 }
 
 export interface NotificationFeed {
   unread: number;
+  /** At the desk: owners who disagree with a remark. */
+  disputes: number;
   /** At the desk: requests waiting for an answer, longest wait first. */
   managed: ManagedRequest[];
   /** At the desk: books readers would like to lend, longest wait first. */
@@ -400,6 +515,18 @@ export interface NotificationFeed {
   back: (WatchedBook & { unread: boolean })[];
   /** Books of their own they offered, waiting or recently answered. */
   offers: (BookOffer & { unread: boolean })[];
+  /** At the desk: readers waiting for a librarian to answer a question. */
+  questions: WaitingQuestion[];
+  /** For a reader: a librarian's answer they have not looked at yet. */
+  reply: { librarianName: string | null; at: string; unread: boolean } | null;
+}
+
+export interface WaitingQuestion {
+  chatId: number;
+  readerName: string;
+  /** Null for a voice note. */
+  text: string | null;
+  since: string;
 }
 
 /** A librarian's own choices. Everything is on to begin with. */
@@ -412,6 +539,8 @@ export interface AlertSettings {
   loans: boolean;
   /** A librarian added a book. Only admins are sent this one. */
   newBooks: boolean;
+  /** A reader asked something the bot could not answer. */
+  questions: boolean;
   reminderEnabled: boolean;
   reminderFrequency: ReminderFrequency;
   /** 1 is Monday, 7 is Sunday. */
@@ -461,4 +590,110 @@ export interface SamlSetup {
   /** A provider's own address is this plus its short name. */
   acsUrlBase: string;
   providers: SamlProvider[];
+}
+
+/** A common question. The most asked come first. */
+export interface Faq {
+  id: number;
+  question: string;
+  answer: string;
+}
+
+/** The same, for the librarians who write them. */
+export interface ManagedFaq extends Faq {
+  /** Other ways of asking it that the bot knows. */
+  wordings: string[];
+  asked: number;
+  helped: number;
+  updatedAt: string;
+  updatedByName: string | null;
+}
+
+/** `waiting` is for a librarian. `answered` is by one. */
+export type HelpStatus = 'bot' | 'waiting' | 'answered';
+
+/*
+ * The rows below reach the browser in two ways: from the API as JSON, and live
+ * from the database. Times are text in the first and a Date in the second.
+ */
+export type Instant = string | Date;
+
+export interface HelpMessage {
+  id: number;
+  sender: 'reader' | 'bot' | 'librarian';
+  /** Null for the bot, and for a librarian who has left. */
+  authorId: string | null;
+  authorName: string | null;
+  kind: 'text' | 'voice' | 'answer' | 'suggestions' | 'handover';
+  /** Null for a voice note, which is at /api/help/voice/<id>. */
+  body: string | null;
+  voiceSeconds: number | null;
+  /** The answer the bot gave, or the ones it suggests. */
+  topics: { id: number; question: string }[] | null;
+  /** Whether the reader said it helped. Null until they do. */
+  helped: boolean | null;
+  sentAt: Instant;
+}
+
+/** Someone who has opened a chat. */
+export interface HelpPerson {
+  /** With the chat's own state on every row. All null if nobody has yet. */
+  id: string | null;
+  name: string | null;
+  isReader: boolean;
+  /** When they last said they are looking at it. Null once they leave. */
+  seenAt: Instant | null;
+  typingAt: Instant | null;
+  /** The last message they have read. */
+  readId: number | null;
+  status: HelpStatus;
+}
+
+/** One line in the librarians' list of chats. */
+export interface HelpChatRow {
+  id: number;
+  status: HelpStatus;
+  waitingSince: Instant | null;
+  readerId: string;
+  readerName: string;
+  lastSender: HelpMessage['sender'] | null;
+  lastKind: HelpMessage['kind'] | null;
+  lastBody: string | null;
+  lastAt: Instant | null;
+}
+
+/** Whose chat it is, for the top of its page. */
+export interface HelpChatReader {
+  id: string;
+  name: string;
+  email: string;
+}
+
+/** A librarian who has a chat open. */
+export interface HelpWatcher {
+  chatId: number;
+  id: string;
+  name: string;
+  seenAt: Instant;
+  typingAt: Instant | null;
+}
+
+/** What it takes to follow a query live, straight from the database. */
+export interface LivePass {
+  url: string;
+  /** Works for a minute, for these rows and no others. Ask again in time. */
+  query: {
+    capability: string;
+    queryFingerprint: string;
+    expiresAt: number;
+    issuedAt?: number;
+  };
+}
+
+/** Rows as they are now, and the way to follow them if there is one. */
+export interface LiveRows<Row> {
+  rows: Row[];
+  live: LivePass | null;
+  /** The server's clock, to tell how long ago someone was here. */
+  now: string;
 }

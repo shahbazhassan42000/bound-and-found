@@ -74,6 +74,7 @@ export class OffersService {
         city: form.city,
         contact: form.contact,
         borrowDays: form.borrowDays,
+        trustedOnly: form.trustedOnly,
         readerNote: form.note,
       })
       .returning({ id: bookOffer.id });

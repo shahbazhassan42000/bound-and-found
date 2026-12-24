@@ -42,6 +42,10 @@ const schema = z.object({
   AWS_SECRET_ACCESS_KEY: z.string(),
   COVERS_BUCKET: z.string().default('books'),
 
+  /** Neon Realtime. Without both, open chats ask for news every few seconds. */
+  NEON_REALTIME_URL: z.url().optional(),
+  NEON_REALTIME_SECRET: z.string().optional(),
+
   GOOGLE_BOOKS_API_KEY: z.string().optional(),
   CLUB_TIMEZONE: z.string().default('Asia/Karachi'),
 

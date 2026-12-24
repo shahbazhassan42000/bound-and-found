@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
-import type { ManagedOffer, ManagedRequest, Page } from '@contract';
+import type { Loan, ManagedOffer, ManagedRequest, Page } from '@contract';
 import { AnswerRequest } from '@/components/answer-dialog';
 import { AnswerOffer } from '@/components/answer-offer';
 import { Cover } from '@/components/cover';
 import { OverdueLabel } from '@/components/date-slip';
+import { LoanHistory } from '@/components/loan-history';
 import { Pager, pageOf } from '@/components/pager';
 import {
   Owner,
@@ -22,20 +23,22 @@ const PER_PAGE = 200;
 /**
  * Every unanswered request, by book, with whoever asked first at the top. Some
  * are for more time with a book the reader already has, and some are readers
- * saying they gave a book back. Below them, books readers would like to lend.
+ * saying they gave a book back. Below them, books readers would like to lend, and
+ * owners who say a book did not come back as we wrote.
  */
 export default async function RequestsPage({
   searchParams,
 }: PageProps<'/manage/requests'>) {
   const page = pageOf(single((await searchParams).page));
-  const [{ items, total }, offers] = await Promise.all([
+  const [{ items, total }, offers, disputes] = await Promise.all([
     read<Page<ManagedRequest>>(
       withQuery('/api/manage/requests', { view: 'pending', page }),
     ),
     read<ManagedOffer[]>('/api/manage/offers'),
+    read<Page<Loan>>('/api/manage/loans?disputed=true'),
   ]);
   const queues = [...Map.groupBy(items, ({ book }) => book.id).values()];
-  const waiting = total + offers.length;
+  const waiting = total + offers.length + disputes.total;
 
   return (
     <>
@@ -77,6 +80,17 @@ export default async function RequestsPage({
           </ul>
         </section>
       )}
+      {disputes.total > 0 && (
+        <section id="disputes" className="mt-14 scroll-mt-8">
+          <h2 className="text-[26px]">Owners who disagree with a remark</h2>
+          <p className="mt-2 mb-6 text-[17px] text-slate">
+            They say their book did not come back as we wrote. Check with them,
+            then look at the remark again. Saving it, changed or not, answers
+            them.
+          </p>
+          <LoanHistory loans={disputes.items} of="all" />
+        </section>
+      )}
     </>
   );
 }
@@ -100,6 +114,7 @@ function Offer({ offer }: { offer: ManagedOffer }) {
         <p className="text-slate">
           Offered {ago(offer.offeredAt)}, to lend in <bdi>{offer.city}</bdi> for{' '}
           {days(offer.borrowDays)}
+          {offer.trustedOnly && ', to trusted readers only'}
         </p>
         {offer.contact && (
           <p className="text-slate">

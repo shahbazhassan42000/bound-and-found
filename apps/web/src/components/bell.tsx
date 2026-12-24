@@ -14,9 +14,10 @@ import type {
   ManagedRequest,
   MyRequest,
   NotificationFeed,
+  WaitingQuestion,
   WatchedBook,
 } from '@contract';
-import { CHANGED, send } from '@/lib/client-api';
+import { CHANGED, CHAT_CHANGED, send } from '@/lib/client-api';
 import { ago, days, spokenDate, spokenDay } from '@/lib/dates';
 import { kindOf } from '@/lib/requests';
 import { AnswerButtons, AnswerDialog, type Answering } from './answer-dialog';
@@ -48,11 +49,13 @@ export function Bell({ atDesk }: { atDesk: boolean }) {
     const timer = setInterval(load, A_MINUTE);
     document.addEventListener('visibilitychange', load);
     window.addEventListener(CHANGED, load);
+    window.addEventListener(CHAT_CHANGED, load);
     return () => {
       left = true;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', load);
       window.removeEventListener(CHANGED, load);
+      window.removeEventListener(CHAT_CHANGED, load);
     };
   }, [atDesk]);
 
@@ -103,9 +106,16 @@ export function Bell({ atDesk }: { atDesk: boolean }) {
         </div>
 
         {feed &&
-          [feed.managed, feed.offered, feed.mine, feed.back, feed.offers].every(
-            isEmpty,
-          ) && (
+          feed.disputes === 0 &&
+          !feed.reply &&
+          [
+            feed.questions,
+            feed.managed,
+            feed.offered,
+            feed.mine,
+            feed.back,
+            feed.offers,
+          ].every(isEmpty) && (
             <p className="mt-4 text-[17px] text-slate">
               {atDesk
                 ? 'Nothing is waiting for an answer.'
@@ -113,6 +123,25 @@ export function Bell({ atDesk }: { atDesk: boolean }) {
             </p>
           )}
         <ul className="mt-2 divide-y divide-mist">
+          {feed?.questions.map((question) => (
+            <li key={`question-${question.chatId}`} className="py-4">
+              <Asked question={question} onOpen={close} />
+            </li>
+          ))}
+          {feed?.reply && (
+            <News unread={feed.reply.unread}>
+              <p className="text-[17px] leading-snug">
+                <bdi>{feed.reply.librarianName ?? 'A librarian'}</bdi> answered
+                your question.{' '}
+                <Link href="/help#chat" className="link" onClick={close}>
+                  Open the chat
+                </Link>
+              </p>
+              <p className="mt-1 text-[15px] text-slate">
+                {ago(feed.reply.at)}
+              </p>
+            </News>
+          )}
           {feed?.managed.map((request) => (
             <li key={request.id} className="flex flex-col gap-3 py-4">
               <Waiting request={request} />
@@ -138,6 +167,20 @@ export function Bell({ atDesk }: { atDesk: boolean }) {
               />
             </li>
           ))}
+          {feed && feed.disputes > 0 && (
+            <li className="py-4 text-[17px] leading-snug">
+              {feed.disputes === 1
+                ? 'An owner disagrees with how we wrote their book came back.'
+                : `${feed.disputes} owners disagree with how we wrote their books came back.`}{' '}
+              <Link
+                href="/manage/requests#disputes"
+                className="link"
+                onClick={close}
+              >
+                Look again
+              </Link>
+            </li>
+          )}
           {feed?.back.map((watched) => (
             <News key={`back-${watched.book.id}`} unread={watched.unread}>
               <Back watched={watched} onOpen={close} />
@@ -201,6 +244,40 @@ function Waiting({ request }: { request: ManagedRequest }) {
         {request.position !== 1 && ', after another reader'}
       </p>
     </div>
+  );
+}
+
+/** A question the help bot had no answer to. */
+function Asked({
+  question,
+  onOpen,
+}: {
+  question: WaitingQuestion;
+  onOpen: () => void;
+}) {
+  return (
+    <>
+      <p className="text-[17px] leading-snug">
+        <bdi>{question.readerName}</bdi>{' '}
+        {question.text ? (
+          <>
+            asks: <bdi className="line-clamp-3">{question.text}</bdi>
+          </>
+        ) : (
+          'sent a voice note'
+        )}
+      </p>
+      <p className="mt-1 text-[15px] text-slate">
+        {ago(question.since)}.{' '}
+        <Link
+          href={`/manage/help/${question.chatId}`}
+          className="link"
+          onClick={onOpen}
+        >
+          Answer
+        </Link>
+      </p>
+    </>
   );
 }
 

@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import type { BookPage, CatalogueBook } from '@contract';
+import type { BookPage } from '@contract';
 import { BookSpread } from '@/components/book-spread';
 import { ConfirmButton } from '@/components/confirm-button';
 import { WatchButton } from '@/components/watch-button';
+import { STATUS } from '@/lib/book-status';
 import { days, stampDate } from '@/lib/dates';
 import { read, requireSignedIn } from '@/lib/server-api';
+import { CountOpening } from './count-opening';
 import { RequestForm } from './request-form';
 
 export const metadata: Metadata = { title: 'Borrow a book' };
@@ -28,14 +30,44 @@ export default async function OneBookPage({
           Owner: <bdi>{book.ownerName}</bdi>,
           City: <bdi>{book.city.name}</bdi>,
           'Usual loan': days(book.borrowDays),
+          'Lent to': book.trustedOnly ? 'Trusted readers only' : null,
         }}
       >
         <div className="mt-10">
           {book.yours ? <Yours book={book} /> : <Borrowing book={book} />}
         </div>
+        <OtherCopies book={book} />
         <LentBefore book={book} />
       </BookSpread>
+      {!book.yours && <CountOpening bookId={book.id} />}
     </div>
+  );
+}
+
+/** The same book from other owners in the city, each with its own page. */
+function OtherCopies({ book: { otherCopies } }: { book: BookPage }) {
+  if (otherCopies.length === 0) return null;
+  return (
+    <section className="mt-14 border-t border-mist pt-8 text-[17px]">
+      <h2 className="text-[24px]">Other copies</h2>
+      <ul className="mt-3 divide-y divide-mist">
+        {otherCopies.map(({ id, ownerName, status }) => (
+          <li
+            key={id}
+            className="flex flex-wrap justify-between gap-x-6 gap-y-1 py-3"
+          >
+            <Link href={`/books/${id}`} className="link">
+              From <bdi>{ownerName}</bdi>
+            </Link>
+            <span
+              className={status === 'available' ? 'text-burgundy' : 'text-slate'}
+            >
+              {STATUS[status]}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -79,7 +111,7 @@ function Yours({ book }: { book: BookPage }) {
   );
 }
 
-function Borrowing({ book }: { book: CatalogueBook }) {
+function Borrowing({ book }: { book: BookPage }) {
   if (book.myRequest?.status === 'pending') {
     return (
       <div className="panel">
@@ -111,6 +143,34 @@ function Borrowing({ book }: { book: CatalogueBook }) {
       </p>
     );
   }
+  const other = book.otherCopies.find(({ myRequest }) => myRequest);
+  if (other) {
+    return (
+      <p className="card text-[17px]">
+        {other.myRequest?.status === 'lent'
+          ? 'You have another copy of this book now.'
+          : 'You have already asked for another copy of this book.'}{' '}
+        <Link href={`/books/${other.id}`} className="link">
+          See that copy
+        </Link>
+      </p>
+    );
+  }
+  if (book.terms.barrier === 'trusted_only') {
+    return (
+      <p className="card text-[17px]">
+        Its owner lends this book to trusted readers only. You become one by
+        bringing books back on time and in good condition, and by{' '}
+        <Link href="/books/offer" className="link">
+          lending a book of your own
+        </Link>
+        .{' '}
+        <Link href="/profile" className="link">
+          See your standing
+        </Link>
+      </p>
+    );
+  }
   if (book.status === 'lent') {
     return (
       <div className="card text-[17px]">
@@ -131,6 +191,18 @@ function Borrowing({ book }: { book: CatalogueBook }) {
       <p className="card text-[17px]">
         Another reader has asked for this book first. If they do not take it, it
         will be available here again.
+      </p>
+    );
+  }
+  if (book.terms.barrier === 'one_at_a_time') {
+    return (
+      <p className="card text-[17px]">
+        You can have one book at a time for now, and you already have one or
+        have asked for one. Bringing books back on time and in good condition
+        changes that.{' '}
+        <Link href="/requests" className="link">
+          See my requests
+        </Link>
       </p>
     );
   }

@@ -5,6 +5,7 @@ import { Pager, pageOf } from '@/components/pager';
 import { fullDate } from '@/lib/dates';
 import { single, withQuery } from '@/lib/paths';
 import { read } from '@/lib/server-api';
+import { CONDITION, PUT_RIGHT } from '@/lib/trust';
 
 export const metadata: Metadata = { title: 'History' };
 
@@ -40,6 +41,18 @@ export default async function HistoryPage({
               <p className="mt-1">
                 <Outcome request={request} />
               </p>
+              {request.review && (
+                <p className="mt-1 text-slate">
+                  {CONDITION[request.review.condition]}
+                  {request.review.note && (
+                    <>
+                      : “<bdi>{request.review.note}</bdi>”
+                    </>
+                  )}
+                  {request.review.settled &&
+                    `. Put right: ${PUT_RIGHT[request.review.settled.as]}`}
+                </p>
+              )}
               {request.librarianNote && (
                 <p dir="auto" className="mt-1 font-hand text-[18px] text-slate">
                   “{request.librarianNote}”
@@ -67,7 +80,8 @@ function Outcome({ request }: { request: PastRequest }) {
     case 'returned':
       return (
         <>
-          {reader} borrowed it on {answered} and returned it
+          {reader} borrowed it on {answered} and{' '}
+          {request.review?.condition === 'lost' ? 'lost it. Marked' : 'returned it'}
           {request.returnedAt && ` on ${fullDate(request.returnedAt)}`}. Lent by{' '}
           {librarian}.
         </>

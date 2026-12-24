@@ -156,6 +156,7 @@ describe('email alerts and reminders', () => {
       dailyUnanswered: true,
       loans: true,
       newBooks: true,
+      questions: true,
       reminderEnabled: true,
       reminderFrequency: 'weekday',
       reminderWeekday: 1,
